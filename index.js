@@ -22,18 +22,17 @@ function defaults(config = {}) {
   }
 }
 
-async function ensureWorkspace(ctx, title, logger) {
-  const path = join(homedir(), '.dsh', 'workspaces', 'async')
+export async function ensureWorkspace(ctx, title, logger, path = join(homedir(), '.dsh', 'workspaces', 'async')) {
   await mkdir(path, { recursive: true, mode: 0o700 })
   const created = await ctx.workspaceController.create({ path })
   let workspace = created.workspace
   try {
-    const renamed = await ctx.workspaceController.rename({ workspaceId: workspace.id, title })
+    const renamed = await ctx.workspaceController.rename({ workspaceId: workspace.workspaceId, title })
     workspace = renamed.workspace ?? workspace
   } catch (error) {
     logger.warn(`dsh-async: could not rename the Async workspace: ${error instanceof Error ? error.message : String(error)}`)
   }
-  return workspace.id
+  return workspace.workspaceId
 }
 
 export async function apply(ctx, input = {}) {
