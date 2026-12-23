@@ -10,16 +10,17 @@ class Table {
 }
 
 class Component {
-  constructor() { this.name = 'todoist'; this.owner = 'owner'; this.items = new Map(); this.posts = 0; this.failAfterPost = false; this.nextId = 1 }
+  constructor() { this.name = 'todoist'; this.owner = 'owner'; this.items = new Map(); this.posts = 0; this.targets = []; this.failAfterPost = false; this.nextId = 1 }
   add(item) { this.items.set(item.key, item) }
   remove(key) { this.items.delete(key) }
   async scan() { return [...this.items.values()].filter(item => item.active !== false).map(item => structuredClone(item)) }
   async get(ref) {
-    const item = [...this.items.values()].find(entry => entry.ref.taskId === ref.taskId && entry.active !== false)
+    const item = [...this.items.values()].find(entry => Object.entries(ref).every(([key, value]) => entry.ref[key] === value) && entry.active !== false)
     return item ? structuredClone(item) : null
   }
-  async post(item, text) {
+  async post(item, text, target = 'conversation') {
     this.posts += 1
+    this.targets.push(target)
     const id = `out-${this.nextId++}`
     const stored = this.items.get(item.key)
     stored.comments.push({ id, author: 'owner', body: text, at: '2026-12-23T11:00:00.000Z' })
@@ -53,8 +54,8 @@ function make(item) {
 function task(id = 1) {
   return { key: `todoist:${id}`, ref: { taskId: String(id) }, title: 'Help mom', body: 'Book the van.', url: 'https://todoist.test/' + id, comments: [] }
 }
-function comment(item, id, body, author = 'owner') {
-  item.comments.push({ id, author, body, at: `2026-12-23T10:0${id.slice(-1)}:00.000Z` })
+function comment(item, id, body, author = 'owner', target = 'conversation') {
+  item.comments.push({ id, author, body, at: `2026-12-23T10:0${id.slice(-1)}:00.000Z`, target, path: target === 'conversation' ? '' : 'src/a.js', line: target === 'conversation' ? null : 12 })
 }
 
 test('baseline records existing marked items without running them', async () => {
@@ -71,11 +72,13 @@ test('baseline records existing marked items without running them', async () => 
 
 test('a new item runs once and posts its answer to the original task', async () => {
   const { component, items, meta, dsh, service } = make()
+  service.instructions = 'Custom worker rule.'
   await service.scan()
   const item = task(2)
   component.add(item)
   await service.scan()
   assert.deepEqual(dsh.titles, ["Todoist: 'Help mom'"])
+  assert.ok(dsh.calls[0].prompt.startsWith('Custom worker rule.'))
   assert.match(dsh.calls[0].prompt, /Book the van/)
   assert.equal(items.get('todoist:2').pending, null)
   assert.deepEqual(items.get('todoist:2').knownIds, ['out-1'])
@@ -148,4 +151,19 @@ test('one failed worker turn posts one failure and clears the pending request', 
   await service.scan()
   assert.equal(component.posts, 1)
   assert.equal(items.get('todoist:7').pending, null)
+})
+
+test('an inline PR comment is answered in its review thread', async () => {
+  const item = { key: 'github:node7', ref: { repo: 'owner/repo', number: 7, kind: 'pr' }, title: 'Fix startup', body: 'Check it.', url: 'https://github.test/owner/repo/pull/7', comments: [] }
+  const { component, dsh, service } = make()
+  component.name = 'github'
+  await service.scan()
+  component.add(item)
+  await service.scan()
+  comment(item, 'review:20', 'What if this throws?', 'owner', 'review:20')
+  await service.scan()
+  assert.equal(dsh.titles[0], 'GitHub: repo PR #7')
+  assert.equal(dsh.calls[0].sessionId, dsh.calls[1].sessionId)
+  assert.equal(component.targets.at(-1), 'review:20')
+  assert.match(dsh.calls[1].prompt, /inline at src\/a\.js:12/)
 })

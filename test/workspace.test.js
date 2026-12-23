@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ensureWorkspace } from '../index.js'
+import { ensureWorkspace } from '../src/workspace.js'
 
 test('workspace setup returns the workspaceId and renames using workspaceId', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-async-'))

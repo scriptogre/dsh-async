@@ -5,13 +5,14 @@ const errorText = error => String(error?.message ?? error).replace(/\s+/g, ' ').
 const clean = value => String(value ?? 'Untitled').replace(/\s+/g, ' ').replace(/'/g, '’').trim() || 'Untitled'
 
 export class AsyncService {
-  constructor({ components, items, meta, dsh, logger = console, createId = () => randomUUID() }) {
+  constructor({ components, items, meta, dsh, logger = console, createId = () => randomUUID(), instructions = '' }) {
     this.components = components
     this.items = items
     this.meta = meta
     this.dsh = dsh
     this.logger = logger
     this.createId = createId
+    this.instructions = instructions
     this.running = false
     this.stopped = false
   }
@@ -44,42 +45,47 @@ export class AsyncService {
     return `GitHub: ${repo} ${record.ref.kind === 'pr' ? 'PR' : 'issue'} #${record.ref.number}`
   }
 
-  pending(prompt) {
-    return { requestId: `async-${this.createId()}`, prompt, baselineSeq: null, delivery: null }
+  pending(prompt, target = 'conversation') {
+    return { requestId: `async-${this.createId()}`, prompt, target, baselineSeq: null, delivery: null }
   }
 
   initialPrompt(component, item, reactivated) {
     const comments = this.ownerComments(component, item).slice(-10)
     const lines = [
+      this.instructions,
       reactivated ? 'The owner marked this item again.' : 'The owner marked this item for asynchronous work.',
       `Source: ${component.name}`, `Title: ${item.title}`, `URL: ${item.url}`,
       `Task description:\n${item.body || '(empty)'}`,
     ]
     if (comments.length) lines.push('Owner comments:\n' + comments.map(comment => `- ${comment.body}`).join('\n'))
-    lines.push('Do the requested work now. Return only the deliverable.')
-    return lines.join('\n')
+    lines.push('Do the requested work now.')
+    return lines.filter(Boolean).join('\n')
   }
 
   followupPrompt(comments) {
-    return [
-      'New owner comments on this thread. Continue the same session. Return only the deliverable.',
-      ...comments.map(comment => comment.body),
-    ].join('\n')
+    const lines = [this.instructions, 'New owner comments on this thread. Continue the same session.']
+    for (const comment of comments) {
+      const where = comment.target?.startsWith('review:') ? ` (inline at ${comment.path ?? 'code'}${comment.line ? `:${comment.line}` : ''})` : ''
+      lines.push(`New owner comment${where}:`, comment.body)
+    }
+    return lines.filter(Boolean).join('\n')
   }
 
-  async queueInitial(component, item, record, reactivated = false) {
+  async queueInitial(component, item, record, reactivated = false, target = 'conversation') {
     return this.save({
       ...record, active: true, settled: true,
       knownIds: item.comments.map(comment => comment.id),
-      pending: this.pending(this.initialPrompt(component, item, reactivated)),
+      pending: this.pending(this.initialPrompt(component, item, reactivated), target),
     })
   }
 
   async queueFollowup(component, item, record, comments) {
+    const target = comments[0].target ?? 'conversation'
+    const selected = comments.filter(comment => (comment.target ?? 'conversation') === target)
     return this.save({
       ...record, active: true,
-      knownIds: [...new Set([...record.knownIds, ...comments.map(comment => comment.id)])],
-      pending: this.pending(this.followupPrompt(comments)),
+      knownIds: [...new Set([...record.knownIds, ...selected.map(comment => comment.id)])],
+      pending: this.pending(this.followupPrompt(selected), target),
     })
   }
 
@@ -118,7 +124,7 @@ export class AsyncService {
       const fresh = this.freshComments(component, item, record)
       if (!record.pending) {
         if (reactivated || !record.settled || (!record.sessionId && fresh.length)) {
-          record = await this.queueInitial(component, item, record, reactivated)
+          record = await this.queueInitial(component, item, record, reactivated, fresh[0]?.target ?? 'conversation')
         } else if (fresh.length) {
           record = await this.queueFollowup(component, item, record, fresh)
         }
@@ -153,7 +159,7 @@ export class AsyncService {
     if (!item) { await this.save({ ...record, active: false, pending: null }); return }
     const existing = item.comments.find(comment => comment.author === component.owner
       && comment.body.trim() === delivery.trim() && !record.knownIds.includes(comment.id))
-    const id = existing?.id ?? await component.post(item, delivery)
+    const id = existing?.id ?? await component.post(item, delivery, pending.target ?? 'conversation')
     await this.save({ ...record, knownIds: [...new Set([...record.knownIds, id])], pending: null })
   }
 
