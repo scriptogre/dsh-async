@@ -46,7 +46,7 @@ export async function apply(ctx, input = {}) {
     title: z.string(), description: z.string(), url: z.string(),
     sessionId: z.string().nullable(), active: z.boolean(), settled: z.boolean(),
     knownIds: z.array(z.string()), pending: z.any().nullable(),
-    createdAt: z.string(), updatedAt: z.string(), lastError: z.string().optional(),
+    createdAt: z.string(), updatedAt: z.string(), lastError: z.string().nullable().optional(),
   })
   const metaSchema = z.object({ done: z.boolean(), scannedAt: z.string() })
   const domain = await ctx.storageDomain.open({
