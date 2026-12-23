@@ -1,40 +1,38 @@
 # dsh-async
 
-Answer marked Todoist tasks and GitHub issues or pull requests from one private DSH session per item.
+Run private DSH sessions for marked Todoist tasks and GitHub issues or PRs. Replies go to the original thread.
 
 ## Use
 
-1. Write the request in a private Todoist task description or an owned GitHub issue or PR.
-2. Add the Todoist label `dsh` (shown as `@dsh`) or the GitHub label `dsh`.
-3. Wait for one short reply directly in the original conversation.
-4. Comment on that conversation to continue the same session.
+1. Write the request in a private Todoist task or an owned GitHub issue or PR.
+2. Add the `dsh` label. Todoist shows it as `@dsh`.
+3. Wait for the next scan. A short reply starts with `DSH:`.
+4. Comment again to continue the same session.
 
-The `Async` DSH workspace holds the sessions. Collapse it in grouped sidebar view to hide their rows. The workspace name stays visible, and each browser remembers its own collapse state.
-## Behavior
+The `Async` workspace holds the sessions. Collapse it in the sidebar. DSH must stay running for scans.
 
-- The first successful scan records existing marked items without running them.
-- Later scans queue new items, owner comments, and label re-applications. They ignore edits and prior comments.
-- Only private Todoist tasks created by the configured owner and unshared projects are eligible.
-- GitHub requires the configured owner's issue or PR, repository, and latest `dsh` label event.
-- One item runs at a time. Each item keeps its session ID, request ID, consumed comments, and pending reply in DSH storage.
-- A reply starts with `DSH:`. It is posted once to the same Todoist task, GitHub conversation, or inline PR review thread.
-- Timeouts and failed turns produce one short failure reply. Connector outages retry on a later scan.
-- A closed, unmarked, completed, or inaccessible item receives no late reply. Its session mapping remains.
+## Components
+
+- `src/todoist.js` reads private marked tasks and comments through the managing-tasks helper.
+- `src/github.js` reads owned marked issues and PR conversation comments through `gh`.
+- `src/dsh.js` owns one named DeepSeek Flash session per item.
+- `src/service.js` handles the quiet first scan, persistence, retries, and same-thread replies.
+- `index.js` registers the plugin and scans every 15 minutes.
+
 ## Limits
 
-- DSH must be running for polling. Offline Todoist edits are picked up after sync.
-- Worker tools include shell, files, and web search so code and research tasks can run. The worker is instructed not to post replies or make unrelated changes. Tool permissions apply.
-- The configured Todoist account and GitHub login are checked by identity. An account change stops matching rather than widening access.
-- GitHub inline review comments return to their review thread. Conversation comments return to the main conversation.
+- Existing marked items are recorded on the first scan and stay quiet until a new comment or label application.
+- Shared Todoist projects, completed items, closed GitHub items, and other authors are ignored.
+- Inline PR review comments are ignored. Use the PR conversation.
+- A failed worker turn posts one short failure. A failed post retries without rerunning the model.
+- The host stores only item mappings, consumed comment IDs, and pending requests in DSH storage.
 
 ## Install
 
-In DSH Web `0.3.0-rc.2`, add this GitHub source in **Plugins**:
+Add this GitHub source in DSH Web **Plugins** at the tested commit:
 
 ```text
 github:scriptogre/dsh-async#<full commit SHA>
 ```
 
-The bundle inserts the `Async replies` preset and the host service. The host service needs `td` through `~/.agents/skills/managing-tasks/scripts/managing-tasks`, and an authenticated `gh` CLI.
-
-Run tests with `node --test` using the DSH-installed Node runtime.
+The bundle adds the `Async replies` preset and host plugin. The host needs the managing-tasks helper and an authenticated `gh` CLI. Run `node --test` with the DSH Node runtime.
