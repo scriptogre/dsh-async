@@ -25,7 +25,7 @@ The `Async` workspace holds the sessions. Collapse it in the sidebar. DSH must s
 - Shared Todoist projects, completed items, closed GitHub items, and other authors are ignored.
 - Inline PR review comments are ignored. Use the PR conversation.
 - A failed worker turn posts one short failure. A failed post retries without rerunning the model.
-- The host stores only item mappings, consumed comment IDs, and pending requests in DSH storage.
+- The host stores item metadata, session mappings, consumed comment IDs, and pending requests in DSH storage.
 
 ## Install
 
