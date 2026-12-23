@@ -6,12 +6,7 @@
   "type": "module",
   "engines": { "dsh": "^0.3.0-rc.2" },
   "scripts": { "test": "node --test" },
-  "dependencies": {
-    "@deepseek-ai/dsh-webhook": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-webhook-github": "0.3.0-rc.2"
-  },
   "exports": {
-    "./webhooks": "./src/webhooks.js",
     ".": "./index.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",

@@ -173,21 +173,26 @@ test('an inline PR comment is answered in its review thread', async () => {
   assert.match(dsh.calls[1].prompt, /inline at src\/a\.js:12/)
 })
 
-test('webhooks only scan their source and coalesce during work', async () => {
+test('polls both sources every minute until stopped', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const { component, service } = make()
   const github = new Component()
   github.name = 'github'
   service.components.push(github)
   const calls = []
-  component.scan = async () => {
-    calls.push('todoist')
-    service.scan('github')
-    service.scan('github')
-    return []
-  }
+  component.scan = async () => { calls.push('todoist'); return [] }
   github.scan = async () => { calls.push('github'); return [] }
-  await service.scan('github')
-  assert.deepEqual(calls, ['github'])
-  await service.scan('todoist')
-  assert.deepEqual(calls, ['github', 'todoist', 'github'])
+  const tick = async ms => {
+    t.mock.timers.tick(ms)
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  service.start()
+  await tick(2000)
+  await tick(59999)
+  assert.deepEqual(calls, ['todoist', 'github'])
+  await tick(1)
+  assert.deepEqual(calls, ['todoist', 'github', 'todoist', 'github'])
+  service.stop()
+  await tick(60000)
+  assert.equal(calls.length, 4)
 })

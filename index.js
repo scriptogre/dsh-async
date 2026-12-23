@@ -15,7 +15,7 @@ export const inject = ['agents', 'sessionController', 'sessionQuery', 'workspace
 export const DEFAULT_WORKER_PROMPT = 'Return only the deliverable. Use at most two short sentences or three links. For a plan, list only the first three steps. If blocked, ask one specific question.'
 
 export const Config = z.object({
-  intervalMinutes: z.number().step(1).min(1).default(15).description('Minutes between scans.').volatile(),
+  intervalMinutes: z.number().step(1).min(1).default(1).description('Minutes between scans.').volatile(),
   timeoutMinutes: z.number().step(1).min(1).default(15).description('Minutes allowed for one worker reply.').volatile(),
   workspaceTitle: z.string().default('Async').description('Workspace that holds the private sessions.').volatile(),
   todoistOwnerId: z.string().default('54230062').description('Todoist user ID that owns accepted tasks.').volatile(),
@@ -67,39 +67,8 @@ export async function apply(ctx, config = {}) {
     })
     service.instructions = String(arg(config, 'workerInstructions', DEFAULT_WORKER_PROMPT) ?? '')
   }
-  let lastScan = 0
-  const scan = (source) => {
-    if (!source) lastScan = Date.now()
-    return service.scan(source).catch(error => {
-      logger.warn(`dsh-async: scan failed: ${error?.message ?? error}`)
-    })
-  }
-  ctx.inject(['webhookRuntime'], child => {
-    function listen(kind, accepts) {
-      child.effect(() => child.webhookRuntime.register({
-        id: `async-${kind}`, kind,
-        run({ source, event }) {
-          if (source === 'dsh-async' && accepts(event)) void scan(kind)
-          return null
-        },
-      }))
-    }
-    listen('github', ({ name, payload }) => {
-      const owner = arg(config, 'githubOwner', 'scriptogre')
-      return ['issues', 'pull_request', 'issue_comment', 'pull_request_review_comment'].includes(name)
-        && payload.repository?.owner?.login === owner && payload.sender?.login === owner
-        && !/^DSH:/i.test(payload.comment?.body ?? '')
-    })
-    listen('todoist', ({ name, userId }) =>
-      ['item:added', 'item:updated', 'note:added'].includes(name)
-      && userId === arg(config, 'todoistOwnerId', '54230062'))
-  })
-  const interval = () => Math.max(60_000, (Number(arg(config, 'intervalMinutes', 15)) || 15) * 60_000)
   ctx.effect(() => {
-    const initial = setTimeout(() => { void scan() }, 2000)
-    const timer = setInterval(() => { if (Date.now() - lastScan >= interval()) void scan() }, 30_000)
-    initial.unref?.()
-    timer.unref?.()
-    return () => { service.stop(); clearTimeout(initial); clearInterval(timer) }
+    service.start(() => arg(config, 'intervalMinutes', 1))
+    return () => service.stop()
   })
 }
