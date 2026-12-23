@@ -27,12 +27,11 @@ async function ensureWorkspace(ctx, title, logger) {
   await mkdir(path, { recursive: true, mode: 0o700 })
   const created = await ctx.workspaceController.create({ path })
   let workspace = created.workspace
-  if (workspace.title !== title) {
-    try {
-      workspace = (await ctx.workspaceController.rename({ workspaceId: workspace.id, title })).workspace
-    } catch (error) {
-      logger.warn(`dsh-async: could not rename the Async workspace: ${error instanceof Error ? error.message : String(error)}`)
-    }
+  try {
+    const renamed = await ctx.workspaceController.rename({ workspaceId: workspace.id, title })
+    workspace = renamed.workspace ?? workspace
+  } catch (error) {
+    logger.warn(`dsh-async: could not rename the Async workspace: ${error instanceof Error ? error.message : String(error)}`)
   }
   return workspace.id
 }
