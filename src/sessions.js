@@ -52,6 +52,8 @@ export function createSessionAdapter(ctx, options) {
   const timeoutMs = options.timeoutMs ?? 15 * 60 * 1000
   const workspaceId = options.workspaceId
   const preset = options.preset
+  const provider = options.provider
+  const model = options.model
 
   async function create(title) {
     const sessionId = `session-${randomUUID()}`
@@ -77,6 +79,7 @@ export function createSessionAdapter(ctx, options) {
   }
 
   async function submit(sessionId, requestId, text) {
+    if (provider && model) await controller.selectModel({ sessionId, provider, model })
     await controller.prompt({
       sessionId,
       requestId,

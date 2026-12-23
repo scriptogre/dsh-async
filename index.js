@@ -16,6 +16,8 @@ function defaults(config = {}) {
     githubOwner: 'scriptogre',
     label: 'dsh',
     workerPreset: 'async',
+    workerProvider: 'deepseek-official',
+    workerModel: 'deepseek-flash',
     workspaceTitle: 'Async',
     timeoutMinutes: 15,
     ...config,
@@ -63,6 +65,8 @@ export async function apply(ctx, input = {}) {
   const sessions = createSessionAdapter(ctx, {
     workspaceId,
     preset: config.workerPreset,
+    provider: config.workerProvider,
+    model: config.workerModel,
     timeoutMs: Number(config.timeoutMinutes) * 60_000,
     logger,
   })

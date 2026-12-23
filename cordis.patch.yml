@@ -66,4 +66,6 @@
         githubOwner: scriptogre
         label: dsh
         workerPreset: async
+        workerProvider: deepseek-official
+        workerModel: deepseek-flash
         workspaceTitle: Async
