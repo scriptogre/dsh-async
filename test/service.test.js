@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AsyncService } from '../src/service.js'
+import { formatTodoist } from '../src/todoist.js'
 
 class Table {
   constructor() { this.map = new Map() }
@@ -79,7 +80,9 @@ test('a new item runs once and posts its answer to the original task', async () 
   component.add(item)
   await service.scan()
   assert.deepEqual(dsh.titles, ["Todoist: 'Help mom'"])
-  assert.ok(dsh.calls[0].prompt.startsWith('Custom worker rule.'))
+  assert.match(dsh.calls[0].prompt, /Custom worker rule/)
+  assert.match(dsh.calls[0].prompt, /Todoist task/)
+  assert.match(dsh.calls[0].prompt, /only your final answer/)
   assert.match(dsh.calls[0].prompt, /Book the van/)
   assert.equal(items.get('todoist:2').pending, null)
   assert.deepEqual(items.get('todoist:2').knownIds, ['out-1'])
@@ -101,6 +104,8 @@ test('a follow-up comment reuses the same session and request ID is new', async 
   assert.equal(dsh.calls[0].sessionId, dsh.calls[1].sessionId)
   assert.notEqual(dsh.calls[0].requestId, dsh.calls[1].requestId)
   assert.match(dsh.calls[1].prompt, /Second question/)
+  assert.match(dsh.calls[1].prompt, /Todoist task/)
+  assert.match(dsh.calls[1].prompt, /Book the van/)
   assert.equal(component.posts, 2)
   assert.equal(items.get('todoist:3').pending, null)
 })
@@ -133,10 +138,12 @@ test('a lost post response is recovered without another model call or duplicate'
   const { component, items, dsh, service } = make(item)
   await service.scan()
   comment(item, 'comment:one', 'Do this.')
+  component.format = formatTodoist
+  dsh.responses.push({ text: 'DSH: See https://example.com/product/1' })
   component.failAfterPost = true
   await service.scan()
   assert.equal(component.posts, 1)
-  assert.equal(typeof items.get('todoist:6').pending.delivery, 'string')
+  assert.equal(items.get('todoist:6').pending.delivery, 'DSH: See [example.com](https://example.com/product/1)')
   await service.scan()
   assert.equal(component.posts, 1)
   assert.equal(dsh.calls.length, 1)
@@ -170,6 +177,7 @@ test('an inline PR comment is answered in its review thread', async () => {
   assert.equal(dsh.titles[0], 'GitHub: repo PR #7')
   assert.equal(dsh.calls[0].sessionId, dsh.calls[1].sessionId)
   assert.equal(component.targets.at(-1), 'review:20')
+  assert.match(dsh.calls[1].prompt, /GitHub.*review thread/)
   assert.match(dsh.calls[1].prompt, /inline at src\/a\.js:12/)
 })
 

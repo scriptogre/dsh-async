@@ -21,6 +21,17 @@ test('formats one DSH prefix', () => {
   assert.equal(formatAnswer('   '), FAILURE_REPLY)
 })
 
+test('creates a regular session with the selected chat preset', async () => {
+  let request
+  const dsh = createDsh({ sessionController: {
+    async create(input) { request = input; return input },
+    async rename() {},
+  } }, { workspaceId: 'private', preset: 'ptc' })
+  await dsh.create('Todoist')
+  assert.equal(request.agentPreset, 'ptc')
+  assert.equal(request.workspaceId, 'private')
+})
+
 test('run selects the configured model before prompting and waits for the answer', async () => {
   const calls = []
   const events = final('Done.')

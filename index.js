@@ -10,9 +10,14 @@ const require = createRequire(process.env.DSH_INSTALL_DIR ? join(process.env.DSH
 const z = require('@deepseek-ai/schemastery')
 
 export const name = 'dsh-async'
-export const inject = ['agents', 'sessionController', 'sessionQuery', 'workspaceController', 'storageDomain']
+export const inject = ['agents', 'agentPresets', 'sessionController', 'sessionQuery', 'workspaceController', 'storageDomain']
 
-export const DEFAULT_WORKER_PROMPT = 'Return only the deliverable. Use at most two short sentences or three links. For a plan, list only the first three steps. If blocked, ask one specific question.'
+export const DEFAULT_WORKER_PROMPT = [
+  'Answer in the language of the latest request. Lead with the result or recommendation and the reason.',
+  'Give enough detail to act. Use short paragraphs and one bullet per option or step.',
+  'Use short, descriptive Markdown links, like [View listing](https://example.com/item). Never paste bare URLs.',
+  'Skip progress reports and local file paths. If blocked, ask one specific question.',
+].join('\n')
 
 export const Config = z.object({
   intervalMinutes: z.number().step(1).min(1).default(1).description('Minutes between scans.').volatile(),
@@ -21,10 +26,10 @@ export const Config = z.object({
   todoistOwnerId: z.string().default('54230062').description('Todoist user ID that owns accepted tasks.').volatile(),
   githubOwner: z.string().default('scriptogre').description('GitHub login that owns accepted issues and PRs.').volatile(),
   label: z.string().default('dsh').description('Label name for both sources.').volatile(),
-  workerPreset: z.string().default('async').description('Agent preset for new worker sessions.').volatile(),
+  workerPreset: z.string().default('ptc').description('Agent preset for new worker sessions.').volatile(),
   workerProvider: z.string().default('deepseek-official').description('Model provider for worker sessions.').volatile(),
   workerModel: z.string().default('deepseek-flash').description('Model ID for worker sessions.').volatile(),
-  workerInstructions: z.string().default(DEFAULT_WORKER_PROMPT).description('Instructions prepended to every worker request.').volatile(),
+  workerInstructions: z.string().default(DEFAULT_WORKER_PROMPT).description('Reply instructions for every worker request.').volatile(),
 })
 
 const arg = (config, name, fallback) => {
@@ -35,6 +40,13 @@ const arg = (config, name, fallback) => {
 
 export async function apply(ctx, config = {}) {
   const logger = ctx.logger ?? console
+  // DSH locks a session’s preset ID after its first turn. Keep old histories resumable.
+  const { parseEntryYaml } = require('@deepseek-ai/cordis-plugin-include')
+  const { content } = await ctx.agentPresets.readDocument('ptc')
+  const unregister = await ctx.agentPresets.register({
+    id: 'async', name: 'Async replies (legacy)', order: 50, plugins: parseEntryYaml(content),
+  })
+  ctx.effect(() => unregister)
   const zod = require('zod')
   const domain = await ctx.storageDomain.open({
     name: 'dsh_async', version: 1,
@@ -60,7 +72,7 @@ export async function apply(ctx, config = {}) {
       createGitHub({ owner: String(arg(config, 'githubOwner', 'scriptogre')), label: String(arg(config, 'label', 'dsh')) }),
     ]
     service.dsh = createDsh(ctx, {
-      workspaceId, preset: String(arg(config, 'workerPreset', 'async')),
+      workspaceId, preset: String(arg(config, 'workerPreset', 'ptc')),
       provider: String(arg(config, 'workerProvider', 'deepseek-official')),
       model: String(arg(config, 'workerModel', 'deepseek-flash')),
       timeoutMs: Number(arg(config, 'timeoutMinutes', 15)) * 60_000, logger,

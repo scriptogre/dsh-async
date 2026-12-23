@@ -19,6 +19,7 @@ Add `github:scriptogre/dsh-async#<full commit SHA>` in DSH Web **Plugins**.
 The host needs the managing-tasks helper and an authenticated `gh` CLI.
 
 Open **Settings > Async replies** to set owners, label, workspace, interval, timeout, preset, model and instructions.
-The worker model list comes from the chat catalog.
+The `ptc` preset gives new sessions the regular chat tools and skills. The worker model is selected separately.
+Each turn includes the current item and reply destination. Todoist replies use short Markdown links.
 
 Run `node --test` with the DSH Node runtime.
