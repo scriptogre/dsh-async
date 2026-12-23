@@ -73,6 +73,11 @@ export function createGitHub(options) {
       const issue = await json(['api', `repos/${ref.repo}/issues/${ref.number}`])
       return eligible(issue, ref.repo) ? item(issue, ref.repo) : null
     },
+    async acknowledge({ repo, number }, commentId) {
+      const [kind, id] = commentId?.split(':') ?? []
+      const path = id ? `${kind === 'review' ? 'pulls' : 'issues'}/comments/${id}` : `issues/${number}`
+      await json(['api', '-X', 'POST', `repos/${repo}/${path}/reactions`, '-f', 'content=eyes'], 10000)
+    },
     async post(item, text, target = 'conversation') {
       const review = target.startsWith('review:')
       const path = review

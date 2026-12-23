@@ -46,8 +46,9 @@ export class AsyncService {
     return `GitHub: ${repo} ${record.ref.kind === 'pr' ? 'PR' : 'issue'} #${record.ref.number}`
   }
 
-  pending(prompt, target = 'conversation') {
-    return { requestId: `async-${this.createId()}`, prompt, target, baselineSeq: null, delivery: null }
+  pending(prompt, target = 'conversation', comments = []) {
+    const commentIds = comments.map(comment => comment.id)
+    return { requestId: `async-${this.createId()}`, prompt, target, commentIds, baselineSeq: null, delivery: null }
   }
 
   initialPrompt(component, item, reactivated) {
@@ -72,11 +73,11 @@ export class AsyncService {
     return lines.filter(Boolean).join('\n')
   }
 
-  async queueInitial(component, item, record, reactivated = false, target = 'conversation') {
+  async queueInitial(component, item, record, reactivated, fresh) {
     return this.save({
       ...record, active: true, settled: true,
       knownIds: item.comments.map(comment => comment.id),
-      pending: this.pending(this.initialPrompt(component, item, reactivated), target),
+      pending: this.pending(this.initialPrompt(component, item, reactivated), fresh[0]?.target, fresh.slice(-10)),
     })
   }
 
@@ -86,7 +87,7 @@ export class AsyncService {
     return this.save({
       ...record, active: true,
       knownIds: [...new Set([...record.knownIds, ...selected.map(comment => comment.id)])],
-      pending: this.pending(this.followupPrompt(selected), target),
+      pending: this.pending(this.followupPrompt(selected), target, selected),
     })
   }
 
@@ -125,7 +126,7 @@ export class AsyncService {
       const fresh = this.freshComments(component, item, record)
       if (!record.pending) {
         if (reactivated || !record.settled || (!record.sessionId && fresh.length)) {
-          record = await this.queueInitial(component, item, record, reactivated, fresh[0]?.target ?? 'conversation')
+          record = await this.queueInitial(component, item, record, reactivated, fresh)
         } else if (fresh.length) {
           record = await this.queueFollowup(component, item, record, fresh)
         }
@@ -134,6 +135,14 @@ export class AsyncService {
         try { await this.work(component, record) }
         catch (error) { this.logger.warn(`dsh-async: ${component.name} work failed: ${errorText(error)}`) }
       }
+    }
+  }
+
+  async acknowledge(component, { ref, pending }) {
+    if (!component.acknowledge) return
+    for (const id of pending.commentIds?.length ? pending.commentIds : [undefined]) {
+      try { await component.acknowledge(ref, id) }
+      catch (error) { this.logger.warn(`dsh-async: reaction failed: ${errorText(error)}`) }
     }
   }
 
@@ -148,7 +157,8 @@ export class AsyncService {
           pending = { ...pending, baselineSeq: await this.dsh.currentSeq(record.sessionId) }
           record = await this.save({ ...record, pending })
         }
-        delivery = await this.dsh.run(record.sessionId, pending.requestId, pending.baselineSeq, pending.prompt)
+        delivery = await this.dsh.run(record.sessionId, pending.requestId, pending.baselineSeq, pending.prompt,
+          () => this.acknowledge(component, record))
       } catch (error) {
         this.logger.warn(`dsh-async: ${component.name} work failed: ${errorText(error)}`)
         delivery = FAILURE_REPLY

@@ -63,3 +63,17 @@ test('GitHub component reads owned PR conversation comments and replies there', 
   assert.equal(inlineId, 'review:99')
   assert.ok(calls.at(-1).includes('repos/owner/repo/pulls/7/comments/20/replies'))
 })
+
+test('GitHub puts eyes on the issue, discussion comment or exact inline comment', async () => {
+  const calls = []
+  const github = createGitHub({ run: async (_, args) => { calls.push(args.join(' ')); return '{}' } })
+  const ref = { repo: 'owner/repo', number: 7 }
+  await github.acknowledge(ref)
+  await github.acknowledge(ref, 'issue:8')
+  await github.acknowledge(ref, 'review:9')
+  assert.deepEqual(calls, [
+    'api -X POST repos/owner/repo/issues/7/reactions -f content=eyes',
+    'api -X POST repos/owner/repo/issues/comments/8/reactions -f content=eyes',
+    'api -X POST repos/owner/repo/pulls/comments/9/reactions -f content=eyes',
+  ])
+})

@@ -8,6 +8,8 @@ Run one private DSH session per Todoist task, GitHub issue or PR. Replies stay i
 2. Add the `dsh` label (`@dsh` in Todoist).
 3. Comment again to continue the session. Inline PR comments get inline replies.
 
+On GitHub, 👀 means DSH accepted the prompt. Reactions use the signed-in `gh` account.
+
 The first scan records existing items without starting sessions. New owner comments or a reapplied label start work.
 DSH ignores shared Todoist projects, closed items and other authors. Failed posts retry without rerunning the worker.
 

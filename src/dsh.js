@@ -58,8 +58,9 @@ export function createDsh(ctx, options) {
     }, AbortSignal.timeout(60000))
   }
 
-  async function run(sessionId, requestId, fromSeq, text) {
+  async function run(sessionId, requestId, fromSeq, text, onAccepted) {
     await prompt(sessionId, requestId, text)
+    onAccepted?.()
     const agent = ctx.agents.get(sessionId)
     if (!agent) return FAILURE_REPLY
     let timer

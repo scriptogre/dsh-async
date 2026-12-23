@@ -33,7 +33,8 @@ class Dsh {
   constructor() { this.titles = []; this.calls = []; this.responses = [] }
   async create(title) { this.titles.push(title); return `session-${this.titles.length}` }
   async currentSeq() { return 0 }
-  async run(sessionId, requestId, seq, prompt) {
+  async run(sessionId, requestId, seq, prompt, onAccepted) {
+    onAccepted?.()
     this.calls.push({ sessionId, requestId, seq, prompt })
     const response = this.responses.shift() ?? { text: 'DSH: answer' }
     response.hook?.()
@@ -157,11 +158,15 @@ test('an inline PR comment is answered in its review thread', async () => {
   const item = { key: 'github:node7', ref: { repo: 'owner/repo', number: 7, kind: 'pr' }, title: 'Fix startup', body: 'Check it.', url: 'https://github.test/owner/repo/pull/7', comments: [] }
   const { component, dsh, service } = make()
   component.name = 'github'
+  const seen = []
+  component.acknowledge = async (ref, id) => { seen.push(id); throw new Error('Reaction denied') }
   await service.scan()
   component.add(item)
   await service.scan()
-  comment(item, 'review:20', 'What if this throws?', 'owner', 'review:20')
+  comment(item, 'review:21', 'What if this throws?', 'owner', 'review:20')
   await service.scan()
+  await service.scan()
+  assert.deepEqual(seen, [undefined, 'review:21'])
   assert.equal(dsh.titles[0], 'GitHub: repo PR #7')
   assert.equal(dsh.calls[0].sessionId, dsh.calls[1].sessionId)
   assert.equal(component.targets.at(-1), 'review:20')
