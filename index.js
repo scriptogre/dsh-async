@@ -4,13 +4,14 @@ import { createDsh } from './src/dsh.js'
 import { createGitHub } from './src/github.js'
 import { createTodoist } from './src/todoist.js'
 import { AsyncService } from './src/service.js'
+import { installScratch } from './src/scratch.js'
 import { ensureWorkspace } from './src/workspace.js'
 
 const require = createRequire(process.env.DSH_INSTALL_DIR ? join(process.env.DSH_INSTALL_DIR, 'package.json') : process.argv[1])
 const z = require('@deepseek-ai/schemastery')
 
 export const name = 'dsh-async'
-export const inject = ['agents', 'agentPresets', 'sessionController', 'sessionQuery', 'workspaceController', 'storageDomain']
+export const inject = ['agents', 'agentPresets', 'sessionController', 'sessionQuery', 'workspaceController', 'storageDomain', 'sandboxPolicy', 'systemPrompt']
 
 export const DEFAULT_WORKER_PROMPT = [
   'Answer in the language of the latest request. Lead with the result or recommendation and the reason.',
@@ -39,6 +40,7 @@ const arg = (config, name, fallback) => {
 }
 
 export async function apply(ctx, config = {}) {
+  installScratch(ctx)
   const logger = ctx.logger ?? console
   // DSH locks a session’s preset ID after its first turn. Keep old histories resumable.
   const { parseEntryYaml } = require('@deepseek-ai/cordis-plugin-include')

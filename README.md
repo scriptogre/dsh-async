@@ -22,4 +22,10 @@ Open **Settings > Async replies** to set owners, label, workspace, interval, tim
 The `ptc` preset gives new sessions the regular chat tools and skills. The worker model is selected separately.
 Each turn includes the current item and reply destination. Todoist replies use short Markdown links.
 
+## Scratch files
+
+Interactive chats and workers get a private scratch directory for experiments. DSH removes it when the agent goes idle.
+Keep outputs you need in the workspace. Set **Permissions** to `workspace-write` to restrict writes outside it.
+The scratch directory is an extra write location, not a restriction on reads, network access or system temporary files.
+
 Run `node --test` with the DSH Node runtime.
