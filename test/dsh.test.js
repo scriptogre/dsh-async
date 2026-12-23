@@ -1,0 +1,46 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createDsh, extractResult, formatAnswer, FAILURE_REPLY } from '../src/dsh.js'
+
+const event = (seq, type, data) => ({ seq, type, data })
+const final = value => [
+  event(0, 'turn/start', { turn: 1 }),
+  event(1, 'assistant/message', { turn: 1, step: 1, message: { content: [{ type: 'text', text: value }] } }),
+  event(2, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
+]
+
+test('extracts the final answer only after a completed turn', () => {
+  assert.equal(extractResult(final('Done.'), 0), 'DSH: Done.')
+  assert.equal(extractResult(final('Done.'), 3), null)
+  assert.equal(extractResult([event(0, 'turn/start', { turn: 1 }), event(1, 'turn/end', { turn: 1, reason: { kind: 'error' } })], 0), FAILURE_REPLY)
+})
+
+test('formats one DSH prefix', () => {
+  assert.equal(formatAnswer('  something  '), 'DSH: something')
+  assert.equal(formatAnswer('DSH: already'), 'DSH: already')
+  assert.equal(formatAnswer('   '), FAILURE_REPLY)
+})
+
+test('run selects the configured model before prompting and waits for the answer', async () => {
+  const calls = []
+  const events = final('Done.')
+  const ctx = {
+    sessionController: {
+      async selectModel(request) { calls.push(['model', request]) },
+      async prompt(request) { calls.push(['prompt', request]) },
+    },
+    agents: {
+      get() { return {
+        whenIdle: async () => {},
+        cancel() {},
+        session: { snapshotEvents: () => events },
+      } },
+    },
+  }
+  const dsh = createDsh(ctx, { provider: 'deepseek-official', model: 'deepseek-flash', timeoutMs: 50 })
+  const result = await dsh.run('session-1', 'request-1', 0, 'Do it.', () => calls.push(['seen']))
+  assert.equal(result, 'DSH: Done.')
+  assert.equal(calls[0][0], 'model')
+  assert.equal(calls[1][0], 'prompt')
+  assert.equal(calls[2][0], 'seen')
+})

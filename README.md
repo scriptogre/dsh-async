@@ -1,40 +1,40 @@
 # dsh-async
 
-Answer marked Todoist tasks and GitHub issues or pull requests from one private DSH session per item.
+Run one private DSH session per Todoist task, GitHub issue or PR. Replies stay in the original thread.
 
 ## Use
 
-1. Write the request in a private Todoist task description or an owned GitHub issue or PR.
-2. Add the Todoist label `dsh` (shown as `@dsh`) or the GitHub label `dsh`.
-3. Wait for one short reply directly in the original conversation.
-4. Comment on that conversation to continue the same session.
+1. Write a request in a private Todoist task or an issue or PR in your own repository.
+2. Add the `dsh` label (`@dsh` in Todoist).
+3. Comment again to continue the session. Inline PR comments get inline replies.
 
-The `Async` DSH workspace holds the sessions. Collapse it in grouped sidebar view to hide their rows. The workspace name stays visible, and each browser remembers its own collapse state.
-## Behavior
+On GitHub, 👀 means DSH accepted the prompt. Reactions use the signed-in `gh` account.
 
-- The first successful scan records existing marked items without running them.
-- Later scans queue new items, owner comments, and label re-applications. They ignore edits and prior comments.
-- Only private Todoist tasks created by the configured owner and unshared projects are eligible.
-- GitHub requires the configured owner's issue or PR, repository, and latest `dsh` label event.
-- One item runs at a time. Each item keeps its session ID, request ID, consumed comments, and pending reply in DSH storage.
-- A reply starts with `DSH:`. It is posted once to the same Todoist task, GitHub conversation, or inline PR review thread.
-- Timeouts and failed turns produce one short failure reply. Connector outages retry on a later scan.
-- A closed, unmarked, completed, or inaccessible item receives no late reply. Its session mapping remains.
-## Limits
-
-- DSH must be running for polling. Offline Todoist edits are picked up after sync.
-- Worker tools include shell, files, and web search so code and research tasks can run. The worker is instructed not to post replies or make unrelated changes. Tool permissions apply.
-- The configured Todoist account and GitHub login are checked by identity. An account change stops matching rather than widening access.
-- GitHub inline review comments return to their review thread. Conversation comments return to the main conversation.
+The first scan records existing items without starting sessions. New owner comments or a reapplied label start work.
+DSH ignores shared Todoist projects, closed items and other authors. Failed posts retry without rerunning the worker.
 
 ## Install
 
-In DSH Web `0.3.0-rc.2`, add this GitHub source in **Plugins**:
+Add `github:scriptogre/dsh-async#<full commit SHA>` in DSH Web **Plugins**.
+The host needs the managing-tasks helper and an authenticated `gh` CLI.
 
-```text
-github:scriptogre/dsh-async#<full commit SHA>
-```
+Open **Settings > Async replies** to set owners, label, workspace, interval, timeout, preset, model and instructions.
+The worker model list comes from the chat catalog.
 
-The bundle inserts the `Async replies` preset and the host service. The host service needs `td` through `~/.agents/skills/managing-tasks/scripts/managing-tasks`, and an authenticated `gh` CLI.
+## Webhooks
 
-Run tests with `node --test` using the DSH-installed Node runtime.
+Polling works without webhooks. Each signed event requests a scan of its source. DSH reads the item again before replying.
+
+Expose only the two POST routes below through HTTPS. The isolated listener defaults to `127.0.0.1:3081`.
+Set `DSH_ASYNC_HOST` and `DSH_ASYNC_PORT` at launch to change the bind address. Keep the listener private.
+
+| Route | DSH credential | Subscribe to |
+| --- | --- | --- |
+| `/github` | `DSH_GITHUB_WEBHOOK_SECRET` | `issues`, `pull_request`, `issue_comment`, `pull_request_review_comment` |
+| `/todoist` | `DSH_TODOIST_CLIENT_SECRET` | `item:added`, `item:updated`, `note:added` |
+
+Use JSON and the same secret in each GitHub repository webhook.
+Set the [Todoist app](https://developer.todoist.com/appconsole.html) callback and authorize your account with OAuth.
+Use its client secret, not a personal API token. The public URL must omit the port.
+
+Run `node --test` with the DSH Node runtime.

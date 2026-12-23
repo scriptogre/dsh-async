@@ -6,11 +6,28 @@
   "type": "module",
   "engines": { "dsh": "^0.3.0-rc.2" },
   "scripts": { "test": "node --test" },
+  "dependencies": {
+    "@deepseek-ai/dsh-webhook": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-webhook-github": "0.3.0-rc.2"
+  },
   "exports": {
+    "./webhooks": "./src/webhooks.js",
     ".": "./index.js",
+    "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "src", "cordis.patch.yml", "locale", "icon.svg"],
-  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+  "files": ["index.js", "client.js", "src", "cordis.patch.yml", "locale", "icon.svg"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-settings-general",
+        "@deepseek-ai/dsh-api-remotes"
+      ]
+    }
+  }
 }

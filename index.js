@@ -1,87 +1,105 @@
 import { createRequire } from 'node:module'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { mkdir } from 'node:fs/promises'
-import { createGitHubConnector, createTodoistConnector } from './src/connectors.js'
-import { createSessionAdapter } from './src/sessions.js'
+import { createDsh } from './src/dsh.js'
+import { createGitHub } from './src/github.js'
+import { createTodoist } from './src/todoist.js'
 import { AsyncService } from './src/service.js'
+import { ensureWorkspace } from './src/workspace.js'
+
+const require = createRequire(process.env.DSH_INSTALL_DIR ? join(process.env.DSH_INSTALL_DIR, 'package.json') : process.argv[1])
+const z = require('@deepseek-ai/schemastery')
 
 export const name = 'dsh-async'
 export const inject = ['agents', 'sessionController', 'sessionQuery', 'workspaceController', 'storageDomain']
 
-function defaults(config = {}) {
-  return {
-    intervalMinutes: 15,
-    todoistOwnerId: '54230062',
-    githubOwner: 'scriptogre',
-    label: 'dsh',
-    workerPreset: 'async',
-    workspaceTitle: 'Async',
-    timeoutMinutes: 15,
-    ...config,
-  }
+export const DEFAULT_WORKER_PROMPT = 'Return only the deliverable. Use at most two short sentences or three links. For a plan, list only the first three steps. If blocked, ask one specific question.'
+
+export const Config = z.object({
+  intervalMinutes: z.number().step(1).min(1).default(15).description('Minutes between scans.').volatile(),
+  timeoutMinutes: z.number().step(1).min(1).default(15).description('Minutes allowed for one worker reply.').volatile(),
+  workspaceTitle: z.string().default('Async').description('Workspace that holds the private sessions.').volatile(),
+  todoistOwnerId: z.string().default('54230062').description('Todoist user ID that owns accepted tasks.').volatile(),
+  githubOwner: z.string().default('scriptogre').description('GitHub login that owns accepted issues and PRs.').volatile(),
+  label: z.string().default('dsh').description('Label name for both sources.').volatile(),
+  workerPreset: z.string().default('async').description('Agent preset for new worker sessions.').volatile(),
+  workerProvider: z.string().default('deepseek-official').description('Model provider for worker sessions.').volatile(),
+  workerModel: z.string().default('deepseek-flash').description('Model ID for worker sessions.').volatile(),
+  workerInstructions: z.string().default(DEFAULT_WORKER_PROMPT).description('Instructions prepended to every worker request.').volatile(),
+})
+
+const arg = (config, name, fallback) => {
+  const field = config[name]
+  const value = typeof field?.get === 'function' ? field.get() : field
+  return value === undefined ? fallback : value
 }
 
-export async function ensureWorkspace(ctx, title, logger, path = join(homedir(), '.dsh', 'workspaces', 'async')) {
-  await mkdir(path, { recursive: true, mode: 0o700 })
-  const created = await ctx.workspaceController.create({ path })
-  let workspace = created.workspace
-  try {
-    const renamed = await ctx.workspaceController.rename({ workspaceId: workspace.workspaceId, title })
-    workspace = renamed.workspace ?? workspace
-  } catch (error) {
-    logger.warn(`dsh-async: could not rename the Async workspace: ${error instanceof Error ? error.message : String(error)}`)
-  }
-  return workspace.workspaceId
-}
-
-export async function apply(ctx, input = {}) {
-  const config = defaults(input)
+export async function apply(ctx, config = {}) {
   const logger = ctx.logger ?? console
-  const require = createRequire(process.env.DSH_INSTALL_DIR ? join(process.env.DSH_INSTALL_DIR, 'package.json') : process.argv[1])
-  const { z } = require('zod')
-  const itemSchema = z.object({
-    key: z.string(), source: z.enum(['todoist', 'github']),
-    ref: z.record(z.string(), z.union([z.string(), z.number()])),
-    title: z.string(), description: z.string(), url: z.string(),
-    sessionId: z.string().nullable(), active: z.boolean(), settled: z.boolean(),
-    knownIds: z.array(z.string()), pending: z.any().nullable(),
-    createdAt: z.string(), updatedAt: z.string(), lastError: z.string().nullable().optional(),
-  })
-  const metaSchema = z.object({ done: z.boolean(), scannedAt: z.string() })
+  const zod = require('zod')
   const domain = await ctx.storageDomain.open({
     name: 'dsh_async', version: 1,
-    tables: {
-      items: { valueSchema: itemSchema },
-      meta: { valueSchema: metaSchema },
-    },
+    tables: { items: { valueSchema: zod.any() }, meta: { valueSchema: zod.any() } },
   })
   ctx.effect(() => () => domain.close())
-  const items = domain.table('items')
-  const meta = domain.table('meta')
-  const workspaceId = await ensureWorkspace(ctx, config.workspaceTitle, logger)
-  const sessions = createSessionAdapter(ctx, {
-    workspaceId,
-    preset: config.workerPreset,
-    timeoutMs: Number(config.timeoutMinutes) * 60_000,
-    logger,
+  ctx.inject(['settings'], (child) => {
+    child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
   })
-  const connectors = [
-    createTodoistConnector({ ownerId: config.todoistOwnerId, label: config.label }),
-    createGitHubConnector({ owner: config.githubOwner, label: config.label }),
-  ]
-  const service = new AsyncService({ connectors, items, meta, sessions, logger })
-  const intervalMs = Math.max(1, Number(config.intervalMinutes) || 15) * 60_000
-  const scan = () => { void service.scan().catch(error => logger.warn(`dsh-async: scan failed: ${error instanceof Error ? error.message : String(error)}`)) }
-  ctx.effect(() => {
-    const timer = setInterval(scan, intervalMs)
-    const initial = setTimeout(scan, 2000)
-    timer.unref?.()
-    initial.unref?.()
-    return () => {
-      service.stop()
-      clearInterval(timer)
-      clearTimeout(initial)
+  let workspaceTitle = String(arg(config, 'workspaceTitle', 'Async'))
+  let workspaceId = await ensureWorkspace(ctx, workspaceTitle, logger)
+  const service = new AsyncService({
+    components: [], items: domain.table('items'), meta: domain.table('meta'), dsh: null, logger,
+  })
+  service.prepare = async () => {
+    const title = String(arg(config, 'workspaceTitle', 'Async'))
+    if (title !== workspaceTitle) {
+      workspaceId = await ensureWorkspace(ctx, title, logger)
+      workspaceTitle = title
     }
+    service.components = [
+      createTodoist({ ownerId: String(arg(config, 'todoistOwnerId', '54230062')), label: String(arg(config, 'label', 'dsh')) }),
+      createGitHub({ owner: String(arg(config, 'githubOwner', 'scriptogre')), label: String(arg(config, 'label', 'dsh')) }),
+    ]
+    service.dsh = createDsh(ctx, {
+      workspaceId, preset: String(arg(config, 'workerPreset', 'async')),
+      provider: String(arg(config, 'workerProvider', 'deepseek-official')),
+      model: String(arg(config, 'workerModel', 'deepseek-flash')),
+      timeoutMs: Number(arg(config, 'timeoutMinutes', 15)) * 60_000, logger,
+    })
+    service.instructions = String(arg(config, 'workerInstructions', DEFAULT_WORKER_PROMPT) ?? '')
+  }
+  let lastScan = 0
+  const scan = (source) => {
+    if (!source) lastScan = Date.now()
+    return service.scan(source).catch(error => {
+      logger.warn(`dsh-async: scan failed: ${error?.message ?? error}`)
+    })
+  }
+  ctx.inject(['webhookRuntime'], child => {
+    function listen(kind, accepts) {
+      child.effect(() => child.webhookRuntime.register({
+        id: `async-${kind}`, kind,
+        run({ source, event }) {
+          if (source === 'dsh-async' && accepts(event)) void scan(kind)
+          return null
+        },
+      }))
+    }
+    listen('github', ({ name, payload }) => {
+      const owner = arg(config, 'githubOwner', 'scriptogre')
+      return ['issues', 'pull_request', 'issue_comment', 'pull_request_review_comment'].includes(name)
+        && payload.repository?.owner?.login === owner && payload.sender?.login === owner
+        && !/^DSH:/i.test(payload.comment?.body ?? '')
+    })
+    listen('todoist', ({ name, userId }) =>
+      ['item:added', 'item:updated', 'note:added'].includes(name)
+      && userId === arg(config, 'todoistOwnerId', '54230062'))
+  })
+  const interval = () => Math.max(60_000, (Number(arg(config, 'intervalMinutes', 15)) || 15) * 60_000)
+  ctx.effect(() => {
+    const initial = setTimeout(() => { void scan() }, 2000)
+    const timer = setInterval(() => { if (Date.now() - lastScan >= interval()) void scan() }, 30_000)
+    initial.unref?.()
+    timer.unref?.()
+    return () => { service.stop(); clearTimeout(initial); clearInterval(timer) }
   })
 }
