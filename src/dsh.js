@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 
-export const FAILURE_REPLY = "DSH: I couldn't finish this request. Reply here to try again."
+export const FAILURE_REPLY = "I couldn't finish this request. Reply here to try again."
 
 export function formatAnswer(value) {
   const text = String(value ?? '').trim().replace(/^dsh:\s*/i, '').trim()
-  return text ? `DSH: ${text}` : FAILURE_REPLY
+  return text || FAILURE_REPLY
 }
 
 export function extractResult(events, fromSeq = 0) {

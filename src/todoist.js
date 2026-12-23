@@ -5,6 +5,18 @@ import { run } from './run.js'
 const helper = join(homedir(), '.agents', 'skills', 'managing-tasks', 'scripts', 'managing-tasks')
 const list = value => Array.isArray(value) ? value : value?.results ?? []
 
+export function formatTodoist(text) {
+  // Skip code and existing Markdown links. Keep the original URL as the destination.
+  const tokens = /```[\s\S]*?```|`[^`\n]*`|\]\(https?:\/\/[^\s]+|<?https?:\/\/[^\s<>`]+>?/gi
+  return text.replace(tokens, token => {
+    if (token.startsWith('`') || token.startsWith(']')) return token
+    if (token.startsWith('<') && token.endsWith('>')) token = token.slice(1, -1)
+    let url = token.replace(/[.,!?;:]+$/, '')
+    if (url.endsWith(')') && !url.includes('(')) url = url.slice(0, -1)
+    const host = URL.parse(url)?.hostname.replace(/^www\./, '')
+    return host ? `[${host}](${url})${token.slice(url.length)}` : token
+  })
+}
 
 export function createTodoist(options) {
   const owner = String(options.ownerId)
@@ -38,6 +50,7 @@ export function createTodoist(options) {
   }
   return {
     name: 'todoist',
+    format: formatTodoist,
     owner,
     async scan() {
       const tasks = list(await td(['task', 'list', '--label', label, '--all', '--full', '--json']))

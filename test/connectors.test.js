@@ -1,7 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createGitHub } from '../src/github.js'
-import { createTodoist } from '../src/todoist.js'
+import { createTodoist, formatTodoist } from '../src/todoist.js'
+
+test('Todoist shortens bare links without changing labels or code', () => {
+  const text = 'See https://www.vinted.ro/items/123?x=1&y=2. [OLX offer](https://olx.ro/abc)\n`https://test.ro`'
+  const expected = 'See [vinted.ro](https://www.vinted.ro/items/123?x=1&y=2). [OLX offer](https://olx.ro/abc)\n`https://test.ro`'
+  assert.equal(formatTodoist(text), expected)
+  assert.equal(formatTodoist(expected), expected)
+  assert.equal(formatTodoist('https://example.org/a_(b)'), '[example.org](https://example.org/a_(b))')
+  assert.equal(formatTodoist('```\nhttps://example.org/path\n```'), '```\nhttps://example.org/path\n```')
+})
 
 test('Todoist component filters private marked tasks and posts to the same task', async () => {
   const tasks = [

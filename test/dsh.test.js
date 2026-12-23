@@ -10,15 +10,26 @@ const final = value => [
 ]
 
 test('extracts the final answer only after a completed turn', () => {
-  assert.equal(extractResult(final('Done.'), 0), 'DSH: Done.')
+  assert.equal(extractResult(final('Done.'), 0), 'Done.')
   assert.equal(extractResult(final('Done.'), 3), null)
   assert.equal(extractResult([event(0, 'turn/start', { turn: 1 }), event(1, 'turn/end', { turn: 1, reason: { kind: 'error' } })], 0), FAILURE_REPLY)
 })
 
-test('formats one DSH prefix', () => {
-  assert.equal(formatAnswer('  something  '), 'DSH: something')
-  assert.equal(formatAnswer('DSH: already'), 'DSH: already')
+test('formats text without a DSH prefix', () => {
+  assert.equal(formatAnswer('  something  '), 'something')
+  assert.equal(formatAnswer('DSH: already'), 'already')
   assert.equal(formatAnswer('   '), FAILURE_REPLY)
+})
+
+test('creates a regular session with the selected chat preset', async () => {
+  let request
+  const dsh = createDsh({ sessionController: {
+    async create(input) { request = input; return input },
+    async rename() {},
+  } }, { workspaceId: 'private', preset: 'ptc' })
+  await dsh.create('Todoist')
+  assert.equal(request.agentPreset, 'ptc')
+  assert.equal(request.workspaceId, 'private')
 })
 
 test('run selects the configured model before prompting and waits for the answer', async () => {
@@ -39,7 +50,7 @@ test('run selects the configured model before prompting and waits for the answer
   }
   const dsh = createDsh(ctx, { provider: 'deepseek-official', model: 'deepseek-flash', timeoutMs: 50 })
   const result = await dsh.run('session-1', 'request-1', 0, 'Do it.', () => calls.push(['seen']))
-  assert.equal(result, 'DSH: Done.')
+  assert.equal(result, 'Done.')
   assert.equal(calls[0][0], 'model')
   assert.equal(calls[1][0], 'prompt')
   assert.equal(calls[2][0], 'seen')
