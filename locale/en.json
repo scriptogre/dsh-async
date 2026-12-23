@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Async replies",
+    "description": "Work on marked Todoist tasks and GitHub threads privately. Replies return directly to the original task, issue, or PR conversation. DSH reuses one named session per item and creates no review tasks or progress comments."
+  }
+}
