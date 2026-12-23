@@ -13,6 +13,19 @@ function cleanText(value) {
   return typeof value === 'string' ? value : ''
 }
 
+async function mapLimit(values, limit, fn) {
+  const output = new Array(values.length)
+  let next = 0
+  async function worker() {
+    while (next < values.length) {
+      const index = next++
+      output[index] = await fn(values[index], index)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, values.length) }, worker))
+  return output
+}
+
 export function normalizeTodoistTask(task, project, label = 'dsh') {
   if (!task || task.isDeleted || task.checked || task.completedAt) return false
   if (!project || project.isShared || project.isDeleted || project.isArchived) return false
@@ -71,12 +84,11 @@ export function createTodoistConnector(options, deps = {}) {
         json(['task', 'list', '--label', label, '--all', '--full', '--json']),
         projectsById(),
       ])
-      const items = []
-      for (const task of results(taskPayload)) {
+      const eligible = results(taskPayload).filter(task => {
         const project = projects.get(String(task.projectId))
-        if (String(task.addedByUid ?? '') !== owner || !normalizeTodoistTask(task, project, label)) continue
-        items.push(await buildItem(task))
-      }
+        return String(task.addedByUid ?? '') === owner && normalizeTodoistTask(task, project, label)
+      })
+      const items = await mapLimit(eligible, 4, buildItem)
       return { items, activeKeys: items.map(item => item.key) }
     },
     async getItem(ref) {
