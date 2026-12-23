@@ -167,3 +167,22 @@ test('an inline PR comment is answered in its review thread', async () => {
   assert.equal(component.targets.at(-1), 'review:20')
   assert.match(dsh.calls[1].prompt, /inline at src\/a\.js:12/)
 })
+
+test('webhooks only scan their source and coalesce during work', async () => {
+  const { component, service } = make()
+  const github = new Component()
+  github.name = 'github'
+  service.components.push(github)
+  const calls = []
+  component.scan = async () => {
+    calls.push('todoist')
+    service.scan('github')
+    service.scan('github')
+    return []
+  }
+  github.scan = async () => { calls.push('github'); return [] }
+  await service.scan('github')
+  assert.deepEqual(calls, ['github'])
+  await service.scan('todoist')
+  assert.deepEqual(calls, ['github', 'todoist', 'github'])
+})

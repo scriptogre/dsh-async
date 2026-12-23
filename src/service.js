@@ -13,6 +13,7 @@ export class AsyncService {
     this.logger = logger
     this.createId = createId
     this.instructions = instructions
+    this.scans = new Set()
     this.running = false
     this.stopped = false
   }
@@ -163,11 +164,21 @@ export class AsyncService {
     await this.save({ ...record, knownIds: [...new Set([...record.knownIds, id])], pending: null })
   }
 
-  async scan() {
-    if (this.running || this.stopped) return
+  async scan(source) {
+    if (this.stopped) return
+    this.scans.add(source)
+    if (this.running) return
     this.running = true
     try {
-      for (const component of this.components) {
+      await this.prepare?.()
+      for (const name of this.scans) {
+        this.scans.delete(name)
+        if (!name) {
+          for (const component of this.components) this.scans.add(component.name)
+          continue
+        }
+        const component = this.components.find(c => c.name === name)
+        if (!component) continue
         if (this.stopped) break
         try {
           if (!this.meta.get(`baseline:${component.name}`)?.done) await this.baseline(component)

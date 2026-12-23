@@ -49,32 +49,51 @@ export async function apply(ctx, config = {}) {
   const service = new AsyncService({
     components: [], items: domain.table('items'), meta: domain.table('meta'), dsh: null, logger,
   })
-  let lastScan = 0
-  const scan = async () => {
-    if (service.running || service.stopped) return
-    lastScan = Date.now()
-    try {
-      const title = String(arg(config, 'workspaceTitle', 'Async'))
-      if (title !== workspaceTitle) {
-        workspaceId = await ensureWorkspace(ctx, title, logger)
-        workspaceTitle = title
-      }
-      service.components = [
-        createTodoist({ ownerId: String(arg(config, 'todoistOwnerId', '54230062')), label: String(arg(config, 'label', 'dsh')) }),
-        createGitHub({ owner: String(arg(config, 'githubOwner', 'scriptogre')), label: String(arg(config, 'label', 'dsh')) }),
-      ]
-      service.dsh = createDsh(ctx, {
-        workspaceId, preset: String(arg(config, 'workerPreset', 'async')),
-        provider: String(arg(config, 'workerProvider', 'deepseek-official')),
-        model: String(arg(config, 'workerModel', 'deepseek-flash')),
-        timeoutMs: Number(arg(config, 'timeoutMinutes', 15)) * 60_000, logger,
-      })
-      service.instructions = String(arg(config, 'workerInstructions', DEFAULT_WORKER_PROMPT) ?? '')
-      await service.scan()
-    } catch (error) {
-      logger.warn(`dsh-async: scan failed: ${error?.message ?? error}`)
+  service.prepare = async () => {
+    const title = String(arg(config, 'workspaceTitle', 'Async'))
+    if (title !== workspaceTitle) {
+      workspaceId = await ensureWorkspace(ctx, title, logger)
+      workspaceTitle = title
     }
+    service.components = [
+      createTodoist({ ownerId: String(arg(config, 'todoistOwnerId', '54230062')), label: String(arg(config, 'label', 'dsh')) }),
+      createGitHub({ owner: String(arg(config, 'githubOwner', 'scriptogre')), label: String(arg(config, 'label', 'dsh')) }),
+    ]
+    service.dsh = createDsh(ctx, {
+      workspaceId, preset: String(arg(config, 'workerPreset', 'async')),
+      provider: String(arg(config, 'workerProvider', 'deepseek-official')),
+      model: String(arg(config, 'workerModel', 'deepseek-flash')),
+      timeoutMs: Number(arg(config, 'timeoutMinutes', 15)) * 60_000, logger,
+    })
+    service.instructions = String(arg(config, 'workerInstructions', DEFAULT_WORKER_PROMPT) ?? '')
   }
+  let lastScan = 0
+  const scan = (source) => {
+    if (!source) lastScan = Date.now()
+    return service.scan(source).catch(error => {
+      logger.warn(`dsh-async: scan failed: ${error?.message ?? error}`)
+    })
+  }
+  ctx.inject(['webhookRuntime'], child => {
+    function listen(kind, accepts) {
+      child.effect(() => child.webhookRuntime.register({
+        id: `async-${kind}`, kind,
+        run({ source, event }) {
+          if (source === 'dsh-async' && accepts(event)) void scan(kind)
+          return null
+        },
+      }))
+    }
+    listen('github', ({ name, payload }) => {
+      const owner = arg(config, 'githubOwner', 'scriptogre')
+      return ['issues', 'pull_request', 'issue_comment', 'pull_request_review_comment'].includes(name)
+        && payload.repository?.owner?.login === owner && payload.sender?.login === owner
+        && !/^DSH:/i.test(payload.comment?.body ?? '')
+    })
+    listen('todoist', ({ name, userId }) =>
+      ['item:added', 'item:updated', 'note:added'].includes(name)
+      && userId === arg(config, 'todoistOwnerId', '54230062'))
+  })
   const interval = () => Math.max(60_000, (Number(arg(config, 'intervalMinutes', 15)) || 15) * 60_000)
   ctx.effect(() => {
     const initial = setTimeout(() => { void scan() }, 2000)
