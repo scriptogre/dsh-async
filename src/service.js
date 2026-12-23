@@ -34,7 +34,7 @@ export class AsyncService {
 
   ownerComments(component, item) {
     return item.comments
-      .filter(comment => comment.author === component.owner && comment.body.trim() && !/^dsh:/i.test(comment.body.trim()))
+      .filter(comment => comment.author === component.owner && comment.body.trim())
       .slice()
       .sort((a, b) => a.at.localeCompare(b.at))
   }

@@ -37,7 +37,7 @@ class Dsh {
   async run(sessionId, requestId, seq, prompt, onAccepted) {
     onAccepted?.()
     this.calls.push({ sessionId, requestId, seq, prompt })
-    const response = this.responses.shift() ?? { text: 'DSH: answer' }
+    const response = this.responses.shift() ?? { text: 'answer' }
     response.hook?.()
     if (response.throw) throw new Error('worker unavailable')
     return response.text
@@ -128,7 +128,7 @@ test('an unmarked item gets no late reply', async () => {
   const { component, dsh, service } = make(item)
   await service.scan()
   comment(item, 'comment:one', 'Start work.')
-  dsh.responses.push({ text: 'DSH: answer', hook: () => { item.active = false } })
+  dsh.responses.push({ text: 'answer', hook: () => { item.active = false } })
   await service.scan()
   assert.equal(component.posts, 0)
 })
@@ -139,11 +139,11 @@ test('a lost post response is recovered without another model call or duplicate'
   await service.scan()
   comment(item, 'comment:one', 'Do this.')
   component.format = formatTodoist
-  dsh.responses.push({ text: 'DSH: See https://example.com/product/1' })
+  dsh.responses.push({ text: 'See https://example.com/product/1' })
   component.failAfterPost = true
   await service.scan()
   assert.equal(component.posts, 1)
-  assert.equal(items.get('todoist:6').pending.delivery, 'DSH: See [example.com](https://example.com/product/1)')
+  assert.equal(items.get('todoist:6').pending.delivery, 'See [example.com](https://example.com/product/1)')
   await service.scan()
   assert.equal(component.posts, 1)
   assert.equal(dsh.calls.length, 1)
