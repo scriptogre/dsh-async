@@ -13,12 +13,23 @@ export class AsyncService {
     this.logger = logger
     this.createId = createId
     this.instructions = instructions
-    this.scans = new Set()
     this.running = false
     this.stopped = false
   }
 
-  stop() { this.stopped = true }
+  start(intervalMinutes = () => 1) {
+    const poll = () => {
+      this.timer = setTimeout(poll, Math.max(1, intervalMinutes()) * 60_000).unref()
+      this.scan().catch(error => this.logger.warn(`dsh-async: scan failed: ${errorText(error)}`))
+    }
+    this.timer = setTimeout(poll, 2000).unref()
+  }
+
+  stop() {
+    this.stopped = true
+    clearTimeout(this.timer)
+  }
+
   save(record) { return this.items.put(record.key, record).then(() => record) }
 
   ownerComments(component, item) {
@@ -174,21 +185,12 @@ export class AsyncService {
     await this.save({ ...record, knownIds: [...new Set([...record.knownIds, id])], pending: null })
   }
 
-  async scan(source) {
-    if (this.stopped) return
-    this.scans.add(source)
-    if (this.running) return
+  async scan() {
+    if (this.running || this.stopped) return
     this.running = true
     try {
       await this.prepare?.()
-      for (const name of this.scans) {
-        this.scans.delete(name)
-        if (!name) {
-          for (const component of this.components) this.scans.add(component.name)
-          continue
-        }
-        const component = this.components.find(c => c.name === name)
-        if (!component) continue
+      for (const component of this.components) {
         if (this.stopped) break
         try {
           if (!this.meta.get(`baseline:${component.name}`)?.done) await this.baseline(component)
