@@ -38,7 +38,7 @@ class Dsh {
     onAccepted?.()
     this.calls.push({ sessionId, requestId, seq, prompt, attachments })
     const response = this.responses.shift() ?? { text: 'answer' }
-    response.hook?.()
+    await response.hook?.()
     if (response.throw) throw new Error('worker unavailable')
     return response.text
   }
@@ -159,6 +159,32 @@ test('one failed worker turn posts one failure and clears the pending request', 
   await service.scan()
   assert.equal(component.posts, 1)
   assert.equal(items.get('todoist:7').pending, null)
+})
+
+test('a later poll answers another task while the first is busy', async () => {
+  const { component, service, dsh } = make()
+  await service.scan()
+  const first = task(10)
+  component.add(first)
+  const gate = Promise.withResolvers()
+  dsh.responses.push({ text: 'Slow answer', hook: () => gate.promise })
+  const slow = service.scan()
+  await new Promise(resolve => setImmediate(resolve))
+  try {
+    comment(first, 'comment:2', 'Follow up')
+    const second = task(11)
+    component.add(second)
+    await service.scan()
+    assert.equal(second.comments[0]?.body, 'answer')
+    assert.equal(dsh.calls.length, 2)
+  } finally {
+    gate.resolve()
+    await slow
+  }
+  await service.scan()
+  assert.equal(dsh.calls.length, 3)
+  assert.match(dsh.calls[2].prompt, /Follow up/)
+  assert.equal(dsh.calls[2].sessionId, dsh.calls[0].sessionId)
 })
 
 test('an attachment-only comment sends its image to the worker', async () => {

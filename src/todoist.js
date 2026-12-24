@@ -44,16 +44,17 @@ export function createTodoist(options) {
     for (const attachment of attachments) {
       try {
         const file = await td(['attachment', 'view', attachment.url, '--json'])
+        const name = file.fileName ?? attachment.name
         const mediaType = imageType(file.contentType) ?? imageType(attachment.type)
         if (mediaType) {
-          parts.push({ type: 'image', mediaType, data: file.content, name: file.fileName ?? attachment.name })
+          parts.push({ type: 'image', mediaType, data: file.content, name })
         } else if (file.encoding !== 'base64') {
-          parts.push({ type: 'text', text: `Attachment ${file.fileName ?? attachment.name}:\n${file.content}` })
+          parts.push({ type: 'text', text: `Attachment ${name}:\n${file.content}` })
         } else {
-          parts.push({ type: 'text', text: `Attachment ${file.fileName ?? attachment.name} (${file.contentType ?? attachment.type}) is not a readable image or text file.` })
+          parts.push({ type: 'text', text: `Attachment ${name} (${file.contentType ?? attachment.type}) is not a readable image or text file.` })
         }
-      } catch (error) {
-        parts.push({ type: 'text', text: `Attachment ${attachment.name} could not be loaded: ${String(error?.message ?? error).replace(/\s+/g, ' ').slice(0, 200)}` })
+      } catch {
+        parts.push({ type: 'text', text: `Attachment ${attachment.name} could not be loaded.` })
       }
     }
     return parts
@@ -71,7 +72,7 @@ export function createTodoist(options) {
         .map(c => ({
           id: `comment:${c.id}`, author: String(c.postedUid ?? ''), body: c.content ?? '', at: c.postedAt ?? '',
           ...(c.fileAttachment?.fileUrl ? { attachments: [{
-            id: `attachment:${c.id}`, name: c.fileAttachment.fileName ?? 'attachment',
+            name: c.fileAttachment.fileName ?? 'attachment',
             type: c.fileAttachment.fileType ?? '', bytes: c.fileAttachment.fileSize ?? 0,
             url: c.fileAttachment.fileUrl,
           }] } : {}),
@@ -105,7 +106,7 @@ export function createTodoist(options) {
       }
     },
     async post(item, text) {
-      const result = await td(['comment', 'add', `id:${item.ref.taskId}`, '--content', text, '--no-notify', '--json'])
+      const result = await td(['comment', 'add', `id:${item.ref.taskId}`, '--content', text, '--notify', 'me', '--json'])
       if (!result?.id) throw new Error('Todoist did not return a comment ID')
       return `comment:${result.id}`
     },

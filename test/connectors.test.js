@@ -44,6 +44,20 @@ test('Todoist component filters private marked tasks and posts to the same task'
   assert.equal(id, 'comment:c2')
   assert.ok(posted.includes('--content'))
   assert.ok(posted.includes('DSH: reply'))
+  assert.ok(posted.includes('--notify'))
+  assert.ok(posted.includes('me'))
+  assert.ok(!posted.includes('--no-notify'))
+})
+
+test('Todoist keeps text after a failed attachment without exposing command errors', async () => {
+  const run = async (_, args) => {
+    if (args[2] === 'bad') throw new Error('private command details')
+    return JSON.stringify({ content: 'Notes' })
+  }
+  const parts = await createTodoist({ run }).readAttachments([{ name: 'photo', url: 'bad' }, { name: 'notes', url: 'good' }])
+  assert.match(parts[0].text, /photo could not be loaded/)
+  assert.doesNotMatch(parts[0].text, /private command details/)
+  assert.match(parts[1].text, /Notes/)
 })
 
 test('GitHub component reads owned PR conversation comments and replies there', async () => {
