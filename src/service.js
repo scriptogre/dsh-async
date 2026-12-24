@@ -15,6 +15,7 @@ export class AsyncService {
     this.instructions = instructions
     this.running = false
     this.stopped = false
+    this.inFlight = new Set()
   }
 
   start(intervalMinutes = () => 1) {
@@ -34,7 +35,7 @@ export class AsyncService {
 
   ownerComments(component, item) {
     return item.comments
-      .filter(comment => comment.author === component.owner && comment.body.trim())
+      .filter(comment => comment.author === component.owner && (comment.body.trim() || comment.attachments?.length))
       .slice()
       .sort((a, b) => a.at.localeCompare(b.at))
   }
@@ -57,9 +58,10 @@ export class AsyncService {
     return `GitHub: ${repo} ${record.ref.kind === 'pr' ? 'PR' : 'issue'} #${record.ref.number}`
   }
 
-  pending(prompt, target = 'conversation', comments = []) {
+  pending(prompt, target = 'conversation', comments = [], context = comments) {
+    const attachments = context.flatMap(comment => comment.attachments ?? [])
     const commentIds = comments.map(comment => comment.id)
-    return { requestId: `async-${this.createId()}`, prompt, target, commentIds, baselineSeq: null, delivery: null }
+    return { requestId: `async-${this.createId()}`, prompt, target, commentIds, attachments, baselineSeq: null, delivery: null }
   }
 
   buildPrompt(component, item, comments, target, request) {
@@ -78,7 +80,11 @@ export class AsyncService {
     ]
     for (const comment of comments) {
       const where = comment.path ? ` (inline at ${comment.path}${comment.line ? `:${comment.line}` : ''})` : ''
-      lines.push(`Owner comment${where}:`, comment.body)
+      lines.push(`Owner comment${where}:`, comment.body.trim() ? comment.body : '(attachment only)')
+      for (const attachment of comment.attachments ?? []) {
+        const details = [attachment.type, attachment.bytes ? `${attachment.bytes} bytes` : ''].filter(Boolean).join(', ')
+        lines.push(`Attachment: ${attachment.name}${details ? ` (${details})` : ''}\n${attachment.url}`)
+      }
     }
     return lines.filter(Boolean).join('\n\n')
   }
@@ -86,11 +92,12 @@ export class AsyncService {
   async queueInitial(component, item, record, reactivated, fresh) {
     const target = fresh[0]?.target
     const request = reactivated ? 'The owner marked this item again.' : 'Handle this request, including the latest owner comments.'
-    const prompt = this.buildPrompt(component, item, this.ownerComments(component, item).slice(-10), target, request)
+    const comments = this.ownerComments(component, item).slice(-10)
+    const prompt = this.buildPrompt(component, item, comments, target, request)
     return this.save({
       ...record, active: true, settled: true,
       knownIds: item.comments.map(comment => comment.id),
-      pending: this.pending(prompt, target, fresh.slice(-10)),
+      pending: this.pending(prompt, target, fresh.slice(-10), comments),
     })
   }
 
@@ -107,6 +114,7 @@ export class AsyncService {
 
   async markMissing(component, activeKeys) {
     for (const [key, record] of [...this.items.entries()]) {
+      if (this.inFlight.has(key)) continue
       if (record?.ref && record.key.startsWith(component.name + ':') && record.active && !activeKeys.has(key)) {
         await this.save({ ...record, active: false, pending: null })
       }
@@ -122,11 +130,12 @@ export class AsyncService {
     await this.meta.put(`baseline:${component.name}`, { done: true })
   }
 
-  async reconcile(component) {
+  async reconcile(component, jobs) {
     const found = await component.scan()
     await this.markMissing(component, new Set(found.map(item => item.key)))
     for (const item of found) {
       if (this.stopped) return
+      if (this.inFlight.has(item.key)) continue
       let record = this.items.get(item.key)
       let reactivated = false
       if (!record) record = await this.save(this.newRecord(item, false))
@@ -146,8 +155,10 @@ export class AsyncService {
         }
       }
       if (record.pending) {
-        try { await this.work(component, record) }
-        catch (error) { this.logger.warn(`dsh-async: ${component.name} work failed: ${errorText(error)}`) }
+        this.inFlight.add(item.key)
+        jobs.push(this.work(component, record)
+          .catch(error => this.logger.warn(`dsh-async: ${component.name} work failed: ${errorText(error)}`))
+          .finally(() => this.inFlight.delete(item.key)))
       }
     }
   }
@@ -171,8 +182,9 @@ export class AsyncService {
           pending = { ...pending, baselineSeq: await this.dsh.currentSeq(record.sessionId) }
           record = await this.save({ ...record, pending })
         }
+        const attachments = await component.readAttachments?.(pending.attachments ?? [])
         delivery = await this.dsh.run(record.sessionId, pending.requestId, pending.baselineSeq, pending.prompt,
-          () => this.acknowledge(component, record))
+          () => this.acknowledge(component, record), attachments)
       } catch (error) {
         this.logger.warn(`dsh-async: ${component.name} work failed: ${errorText(error)}`)
         delivery = FAILURE_REPLY
@@ -191,6 +203,7 @@ export class AsyncService {
 
   async scan() {
     if (this.running || this.stopped) return
+    const jobs = []
     this.running = true
     try {
       await this.prepare?.()
@@ -198,9 +211,10 @@ export class AsyncService {
         if (this.stopped) break
         try {
           if (!this.meta.get(`baseline:${component.name}`)?.done) await this.baseline(component)
-          else await this.reconcile(component)
+          else await this.reconcile(component, jobs)
         } catch (error) { this.logger.warn(`dsh-async: ${component.name} scan failed: ${errorText(error)}`) }
       }
     } finally { this.running = false }
+    await Promise.all(jobs)
   }
 }

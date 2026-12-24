@@ -7,6 +7,6 @@
         githubOwner: scriptogre
         label: dsh
         workerPreset: ptc
-        workerProvider: deepseek-official
-        workerModel: deepseek-flash
+        workerProvider: openai-codex
+        workerModel: gpt-6.3-astra
         workspaceTitle: Async

@@ -23,7 +23,11 @@ test('Todoist component filters private marked tasks and posts to the same task'
     const command = args.join(' ')
     if (command === 'project list --all --full --json') return JSON.stringify({ results: projects })
     if (command.startsWith('task list --label dsh')) return JSON.stringify({ results: tasks })
-    if (command.startsWith('comment list id:1')) return JSON.stringify({ results: [{ id: 'c1', postedUid: 'owner', content: 'Need help', postedAt: '2026-12-23T09:00:00Z' }] })
+    if (command.startsWith('comment list id:1')) return JSON.stringify({ results: [
+      { id: 'c1', postedUid: 'owner', content: 'Need help', postedAt: '2026-12-23T09:00:00Z' },
+      { id: 'c2', postedUid: 'owner', content: '', postedAt: '2026-12-23T09:05:00Z', fileAttachment: { resourceType: 'image', fileName: 'shot.png', fileSize: 42, fileType: 'image/png', fileUrl: 'https://files.todoist.com/shot' } },
+    ] })
+    if (command === 'attachment view https://files.todoist.com/shot --json') return JSON.stringify({ fileName: 'shot.png', fileSize: 42, contentType: 'image/png', contentCategory: 'image', encoding: 'base64', content: 'YWJj' })
     if (command.startsWith('comment add id:1')) { posted = args; return JSON.stringify({ id: 'c2' }) }
     throw new Error('unexpected: ' + command)
   }
@@ -32,10 +36,28 @@ test('Todoist component filters private marked tasks and posts to the same task'
   assert.equal(items.length, 1)
   assert.equal(items[0].key, 'todoist:1')
   assert.equal(items[0].comments[0].id, 'comment:c1')
+  assert.equal(items[0].comments[1].body, '')
+  assert.equal(items[0].comments[1].attachments[0].name, 'shot.png')
+  const parts = await connector.readAttachments(items[0].comments[1].attachments)
+  assert.deepEqual(parts, [{ type: 'image', mediaType: 'image/png', data: 'YWJj', name: 'shot.png' }])
   const id = await connector.post(items[0], 'DSH: reply')
   assert.equal(id, 'comment:c2')
   assert.ok(posted.includes('--content'))
   assert.ok(posted.includes('DSH: reply'))
+  assert.ok(posted.includes('--notify'))
+  assert.ok(posted.includes('me'))
+  assert.ok(!posted.includes('--no-notify'))
+})
+
+test('Todoist keeps text after a failed attachment without exposing command errors', async () => {
+  const run = async (_, args) => {
+    if (args[2] === 'bad') throw new Error('private command details')
+    return JSON.stringify({ content: 'Notes' })
+  }
+  const parts = await createTodoist({ run }).readAttachments([{ name: 'photo', url: 'bad' }, { name: 'notes', url: 'good' }])
+  assert.match(parts[0].text, /photo could not be loaded/)
+  assert.doesNotMatch(parts[0].text, /private command details/)
+  assert.match(parts[1].text, /Notes/)
 })
 
 test('GitHub component reads owned PR conversation comments and replies there', async () => {
