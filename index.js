@@ -21,7 +21,6 @@ export const DEFAULT_WORKER_PROMPT = [
 ].join('\n')
 
 export const Config = z.object({
-  intervalMinutes: z.number().step(1).min(1).default(1).description('Minutes between scans.').volatile(),
   timeoutMinutes: z.number().step(1).min(1).default(15).description('Minutes allowed for one worker reply.').volatile(),
   workspaceTitle: z.string().default('Async').description('Workspace that holds the private sessions.').volatile(),
   todoistOwnerId: z.string().default('54230062').description('Todoist user ID that owns accepted tasks.').volatile(),
@@ -82,7 +81,7 @@ export async function apply(ctx, config = {}) {
     service.instructions = String(arg(config, 'workerInstructions', DEFAULT_WORKER_PROMPT) ?? '')
   }
   ctx.effect(() => {
-    service.start(() => arg(config, 'intervalMinutes', 1))
+    service.start()
     return () => service.stop()
   })
 }

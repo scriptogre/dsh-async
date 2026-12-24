@@ -4,7 +4,6 @@ window.__ModuleLoader__.load({
     const { createElement: h, useEffect, useId, useState, useSyncExternalStore } = require('react')
     const fields = [
       { name: 'workerInstructions', label: 'Worker instructions', multiline: true, hint: 'Applies to each request and follow-up. DSH adds the destination and current task context.' },
-      { name: 'intervalMinutes', label: 'Scan interval (minutes)', numeric: true, hint: 'Minutes between scans. A scan also runs two seconds after the plugin loads.' },
       { name: 'timeoutMinutes', label: 'Worker timeout (minutes)', numeric: true, hint: 'After this time the worker stops and posts a short failure.' },
       { name: 'workspaceTitle', label: 'Workspace name', hint: 'The workspace that holds the private sessions. A new name applies on the next scan.' },
       { name: 'workerPreset', label: 'Worker preset', hint: 'DSH agent preset used when a new worker session starts.' },

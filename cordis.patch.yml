@@ -2,7 +2,6 @@
     - id: dsh-async
       name: '@local/dsh-async'
       config:
-        intervalMinutes: 1
         todoistOwnerId: '54230062'
         githubOwner: scriptogre
         label: dsh
