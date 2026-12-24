@@ -12,6 +12,7 @@ On GitHub, 👀 means DSH accepted the prompt. Reactions use the signed-in `gh` 
 
 The first scan records existing items without starting sessions. New owner comments or a reapplied label start work.
 DSH ignores shared Todoist projects, closed items and other authors. Failed posts retry without rerunning the worker.
+Each request runs in its own worker, so a slow task does not delay another task. Todoist replies notify you.
 
 ## Install
 
