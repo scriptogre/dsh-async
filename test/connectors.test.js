@@ -44,6 +44,9 @@ test('Todoist component filters private marked tasks and posts to the same task'
   assert.equal(id, 'comment:c2')
   assert.ok(posted.includes('--content'))
   assert.ok(posted.includes('DSH: reply'))
+  assert.ok(posted.includes('--notify'))
+  assert.ok(posted.includes('me'))
+  assert.ok(!posted.includes('--no-notify'))
 })
 
 test('GitHub component reads owned PR conversation comments and replies there', async () => {
