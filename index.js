@@ -28,8 +28,8 @@ export const Config = z.object({
   githubOwner: z.string().default('scriptogre').description('GitHub login that owns accepted issues and PRs.').volatile(),
   label: z.string().default('dsh').description('Label name for both sources.').volatile(),
   workerPreset: z.string().default('ptc').description('Agent preset for new worker sessions.').volatile(),
-  workerProvider: z.string().default('deepseek-official').description('Model provider for worker sessions.').volatile(),
-  workerModel: z.string().default('deepseek-flash').description('Model ID for worker sessions.').volatile(),
+  workerProvider: z.string().default('openai-codex').description('Model provider for worker sessions.').volatile(),
+  workerModel: z.string().default('gpt-6.3-astra').description('Model ID for worker sessions.').volatile(),
   workerInstructions: z.string().default(DEFAULT_WORKER_PROMPT).description('Reply instructions for every worker request.').volatile(),
 })
 
@@ -75,8 +75,8 @@ export async function apply(ctx, config = {}) {
     ]
     service.dsh = createDsh(ctx, {
       workspaceId, preset: String(arg(config, 'workerPreset', 'ptc')),
-      provider: String(arg(config, 'workerProvider', 'deepseek-official')),
-      model: String(arg(config, 'workerModel', 'deepseek-flash')),
+      provider: String(arg(config, 'workerProvider', 'openai-codex')),
+      model: String(arg(config, 'workerModel', 'gpt-6.3-astra')),
       timeoutMs: Number(arg(config, 'timeoutMinutes', 15)) * 60_000, logger,
     })
     service.instructions = String(arg(config, 'workerInstructions', DEFAULT_WORKER_PROMPT) ?? '')
