@@ -38,6 +38,7 @@ window.__ModuleLoader__.load({
           const baseId = useId()
           const [draft, setDraft] = useState(null)
           const [model, setModel] = useState('')
+          const [effort, setEffort] = useState('')
           const [groups, setGroups] = useState(null)
           const [modelError, setModelError] = useState('')
           const [attempt, setAttempt] = useState(0)
@@ -48,6 +49,7 @@ window.__ModuleLoader__.load({
             if (!value) return
             setDraft(Object.fromEntries(fields.map(field => [field.name, String(value[field.name] ?? '')])))
             setModel(`${value.workerProvider}/${value.workerModel}`)
+            setEffort(value.workerEffort ?? '')
           }, [state.revision, state.status])
           useEffect(() => {
             let live = true
@@ -62,10 +64,13 @@ window.__ModuleLoader__.load({
           if (state.status === 'loading' || !value) return h('p', { className: 'da-note' }, 'Loading Async replies settings...')
           if (state.status === 'unavailable' || !state.writable) return h('p', { className: 'da-note' }, 'These settings are unavailable in this profile.')
           const currentModel = `${value.workerProvider}/${value.workerModel}`
-          const hasModel = groups?.some(group => group.models.some(entry => `${group.id}/${entry.id}` === model))
+          const selected = groups?.find(group => group.id === model.split('/')[0])?.models.find(entry => entry.id === model.slice(model.indexOf('/') + 1))
+          const efforts = selected?.reasoning?.efforts ?? []
+          const defaultEffort = model === 'openai-codex/gpt-6.3-astra' ? 'xhigh' : selected?.reasoning?.defaultEffort
           const reset = () => {
             setDraft(Object.fromEntries(fields.map(field => [field.name, String(value[field.name] ?? '')])))
             setModel(currentModel)
+            setEffort(value.workerEffort ?? '')
             setStatus('')
           }
           const save = async event => {
@@ -87,6 +92,7 @@ window.__ModuleLoader__.load({
             const modelId = slash < 0 ? value.workerModel : model.slice(slash + 1)
             if (provider !== value.workerProvider) ops.push({ op: 'set', path: ['workerProvider'], value: provider })
             if (modelId !== value.workerModel) ops.push({ op: 'set', path: ['workerModel'], value: modelId })
+            if (effort !== (value.workerEffort ?? '')) ops.push({ op: 'set', path: ['workerEffort'], value: effort })
             if (!ops.length) { setStatus('No changes.'); return }
             setSaving(true)
             try {
@@ -102,14 +108,21 @@ window.__ModuleLoader__.load({
             h('form', { className: 'da-form', onSubmit: save },
               h('div', { className: 'da-field' },
                 h('label', { htmlFor: `${baseId}-model` }, 'Worker model'),
-                h('select', { id: `${baseId}-model`, value: model, disabled: saving, onChange: event => setModel(event.target.value) },
-                  !hasModel ? h('option', { value: model }, model || 'Choose a model') : null,
+                h('select', { id: `${baseId}-model`, value: model, disabled: saving, onChange: event => { setModel(event.target.value); setEffort('') } },
+                  !selected ? h('option', { value: model }, model || 'Choose a model') : null,
                   (groups ?? []).map(group => h('optgroup', { key: group.id, label: group.name },
                     group.models.map(entry => { const key = `${group.id}/${entry.id}`; return h('option', { key, value: key }, entry.name) })))
                 ),
                 h('p', { className: 'da-hint' }, 'Loaded from the same model catalog as the chat composer.'),
                 modelError ? h('p', { className: 'da-note', role: 'status' }, `Could not load models: ${modelError}`) : null,
                 h('button', { type: 'button', className: 'da-link', onClick: () => setAttempt(n => n + 1) }, 'Reload model list')
+              ),
+              efforts.length > 0 && h('div', { className: 'da-field' },
+                h('label', { htmlFor: `${baseId}-effort` }, 'Thinking effort'),
+                h('select', { id: `${baseId}-effort`, value: effort, disabled: saving, onChange: event => setEffort(event.target.value) },
+                  h('option', { value: '' }, defaultEffort ? `Default (${defaultEffort})` : 'Model default'),
+                  efforts.map(({ id, name }) => h('option', { key: id, value: id }, name))
+                )
               ),
               fields.map(field => h('div', { className: 'da-field', key: field.name },
                 h('label', { htmlFor: `${baseId}-${field.name}` }, field.label),

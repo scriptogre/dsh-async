@@ -31,6 +31,7 @@ export function createDsh(ctx, options) {
   const logger = options.logger ?? console
   const provider = options.provider
   const model = options.model
+  const reasoningEffort = options.reasoningEffort || (provider === 'openai-codex' && model === 'gpt-6.3-astra' ? 'xhigh' : undefined)
   const workspaceId = options.workspaceId
   const preset = options.preset
   const timeoutMs = options.timeoutMs ?? 15 * 60 * 1000
@@ -52,7 +53,7 @@ export function createDsh(ctx, options) {
   }
 
   async function prompt(sessionId, requestId, text, attachments = []) {
-    if (provider && model) await controller.selectModel({ sessionId, provider, model })
+    if (provider && model) await controller.selectModel({ sessionId, provider, model, reasoningEffort })
     await controller.prompt({
       sessionId, requestId, mode: 'queue', content: [{ type: 'text', text }, ...attachments],
     }, AbortSignal.timeout(60000))
