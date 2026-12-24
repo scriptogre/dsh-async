@@ -18,9 +18,9 @@ export class AsyncService {
     this.inFlight = new Set()
   }
 
-  start(intervalMinutes = () => 1) {
+  start() {
     const poll = () => {
-      this.timer = setTimeout(poll, Math.max(1, intervalMinutes()) * 60_000).unref()
+      this.timer = setTimeout(poll, 3 * 60 * 60_000).unref()
       this.scan().catch(error => this.logger.warn(`dsh-async: scan failed: ${errorText(error)}`))
     }
     this.timer = setTimeout(poll, 2000).unref()

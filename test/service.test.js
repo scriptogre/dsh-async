@@ -224,7 +224,7 @@ test('an inline PR comment is answered in its review thread', async () => {
   assert.match(dsh.calls[1].prompt, /inline at src\/a\.js:12/)
 })
 
-test('polls both sources every minute until stopped', async t => {
+test('polls both sources every three hours until stopped', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const { component, service } = make()
   const github = new Component()
@@ -239,11 +239,11 @@ test('polls both sources every minute until stopped', async t => {
   }
   service.start()
   await tick(2000)
-  await tick(59999)
+  await tick(10_799_999)
   assert.deepEqual(calls, ['todoist', 'github'])
   await tick(1)
   assert.deepEqual(calls, ['todoist', 'github', 'todoist', 'github'])
   service.stop()
-  await tick(60000)
+  await tick(10_800_000)
   assert.equal(calls.length, 4)
 })
