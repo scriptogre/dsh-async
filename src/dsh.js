@@ -51,15 +51,15 @@ export function createDsh(ctx, options) {
     try { return observation.cursor + 1 } finally { observation[Symbol.dispose]?.() }
   }
 
-  async function prompt(sessionId, requestId, text) {
+  async function prompt(sessionId, requestId, text, attachments = []) {
     if (provider && model) await controller.selectModel({ sessionId, provider, model })
     await controller.prompt({
-      sessionId, requestId, mode: 'queue', content: [{ type: 'text', text }],
+      sessionId, requestId, mode: 'queue', content: [{ type: 'text', text }, ...attachments],
     }, AbortSignal.timeout(60000))
   }
 
-  async function run(sessionId, requestId, fromSeq, text, onAccepted) {
-    await prompt(sessionId, requestId, text)
+  async function run(sessionId, requestId, fromSeq, text, onAccepted, attachments = []) {
+    await prompt(sessionId, requestId, text, attachments)
     onAccepted?.()
     const agent = ctx.agents.get(sessionId)
     if (!agent) return FAILURE_REPLY

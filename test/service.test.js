@@ -34,9 +34,9 @@ class Dsh {
   constructor() { this.titles = []; this.calls = []; this.responses = [] }
   async create(title) { this.titles.push(title); return `session-${this.titles.length}` }
   async currentSeq() { return 0 }
-  async run(sessionId, requestId, seq, prompt, onAccepted) {
+  async run(sessionId, requestId, seq, prompt, onAccepted, attachments = []) {
     onAccepted?.()
-    this.calls.push({ sessionId, requestId, seq, prompt })
+    this.calls.push({ sessionId, requestId, seq, prompt, attachments })
     const response = this.responses.shift() ?? { text: 'answer' }
     response.hook?.()
     if (response.throw) throw new Error('worker unavailable')
@@ -159,6 +159,23 @@ test('one failed worker turn posts one failure and clears the pending request', 
   await service.scan()
   assert.equal(component.posts, 1)
   assert.equal(items.get('todoist:7').pending, null)
+})
+
+test('an attachment-only comment sends its image to the worker', async () => {
+  const item = task(8)
+  const { component, dsh, service } = make(item)
+  component.readAttachments = async attachments => attachments.map(attachment => ({ type: 'image', mediaType: 'image/png', data: 'YWJj', name: attachment.name }))
+  await service.scan()
+  item.comments.push({
+    id: 'comment:file', author: 'owner', body: '', at: '2026-12-23T10:09:00.000Z',
+    attachments: [{ id: 'attachment:file', name: 'shot.png', type: 'image/png', bytes: 42, url: 'https://files.todoist.com/shot' }],
+  })
+  await service.scan()
+  assert.equal(dsh.calls.length, 1)
+  assert.match(dsh.calls[0].prompt, /\(attachment only\)/)
+  assert.match(dsh.calls[0].prompt, /shot\.png/)
+  assert.deepEqual(dsh.calls[0].attachments, [{ type: 'image', mediaType: 'image/png', data: 'YWJj', name: 'shot.png' }])
+  assert.equal(component.posts, 1)
 })
 
 test('an inline PR comment is answered in its review thread', async () => {

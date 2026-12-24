@@ -21,6 +21,7 @@ The host needs the managing-tasks helper and an authenticated `gh` CLI.
 Open **Settings > Async replies** to set owners, label, workspace, interval, timeout, preset, model and instructions.
 The `ptc` preset gives new sessions the regular chat tools and skills. The worker model is selected separately.
 Each turn includes the current item and reply destination. Todoist replies use short Markdown links.
+Todoist comment attachments are read with `td attachment view`. Images and text files join the worker prompt; other files get a note and their URL.
 
 ## Scratch files
 

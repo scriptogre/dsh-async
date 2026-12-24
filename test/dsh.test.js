@@ -55,3 +55,19 @@ test('run selects the configured model before prompting and waits for the answer
   assert.equal(calls[1][0], 'prompt')
   assert.equal(calls[2][0], 'seen')
 })
+
+test('run sends image parts with the prompt', async () => {
+  const calls = []
+  const events = final('Done.')
+  const ctx = {
+    sessionController: {
+      async selectModel() {},
+      async prompt(request) { calls.push(request) },
+    },
+    agents: { get() { return { whenIdle: async () => {}, cancel() {}, session: { snapshotEvents: () => events } } } },
+  }
+  const dsh = createDsh(ctx, { provider: 'openai-codex', model: 'gpt-6.3-astra', timeoutMs: 50 })
+  const image = { type: 'image', mediaType: 'image/png', data: 'YWJj', name: 'shot.png' }
+  await dsh.run('session-1', 'request-1', 0, 'See the screenshot.', () => {}, [image])
+  assert.deepEqual(calls[0].content, [{ type: 'text', text: 'See the screenshot.' }, image])
+})

@@ -34,7 +34,7 @@ export class AsyncService {
 
   ownerComments(component, item) {
     return item.comments
-      .filter(comment => comment.author === component.owner && comment.body.trim())
+      .filter(comment => comment.author === component.owner && (comment.body.trim() || comment.attachments?.length))
       .slice()
       .sort((a, b) => a.at.localeCompare(b.at))
   }
@@ -57,9 +57,13 @@ export class AsyncService {
     return `GitHub: ${repo} ${record.ref.kind === 'pr' ? 'PR' : 'issue'} #${record.ref.number}`
   }
 
-  pending(prompt, target = 'conversation', comments = []) {
+  pending(prompt, target = 'conversation', comments = [], attachments = []) {
     const commentIds = comments.map(comment => comment.id)
-    return { requestId: `async-${this.createId()}`, prompt, target, commentIds, baselineSeq: null, delivery: null }
+    return { requestId: `async-${this.createId()}`, prompt, target, commentIds, attachments, baselineSeq: null, delivery: null }
+  }
+
+  collectAttachments(comments) {
+    return comments.flatMap(comment => comment.attachments ?? [])
   }
 
   buildPrompt(component, item, comments, target, request) {
@@ -78,19 +82,25 @@ export class AsyncService {
     ]
     for (const comment of comments) {
       const where = comment.path ? ` (inline at ${comment.path}${comment.line ? `:${comment.line}` : ''})` : ''
-      lines.push(`Owner comment${where}:`, comment.body)
+      lines.push(`Owner comment${where}:`, comment.body.trim() ? comment.body : '(attachment only)')
+      for (const attachment of comment.attachments ?? []) {
+        const details = [attachment.type, attachment.bytes ? `${attachment.bytes} bytes` : ''].filter(Boolean).join(', ')
+        lines.push(`Attachment: ${attachment.name}${details ? ` (${details})` : ''}\n${attachment.url}`)
+      }
     }
+    if (comments.some(comment => comment.attachments?.length)) lines.push('Attachment images and text files are included with this message.')
     return lines.filter(Boolean).join('\n\n')
   }
 
   async queueInitial(component, item, record, reactivated, fresh) {
     const target = fresh[0]?.target
     const request = reactivated ? 'The owner marked this item again.' : 'Handle this request, including the latest owner comments.'
-    const prompt = this.buildPrompt(component, item, this.ownerComments(component, item).slice(-10), target, request)
+    const comments = this.ownerComments(component, item).slice(-10)
+    const prompt = this.buildPrompt(component, item, comments, target, request)
     return this.save({
       ...record, active: true, settled: true,
       knownIds: item.comments.map(comment => comment.id),
-      pending: this.pending(prompt, target, fresh.slice(-10)),
+      pending: this.pending(prompt, target, fresh.slice(-10), this.collectAttachments(comments)),
     })
   }
 
@@ -101,7 +111,7 @@ export class AsyncService {
     return this.save({
       ...record, active: true,
       knownIds: [...new Set([...record.knownIds, ...selected.map(comment => comment.id)])],
-      pending: this.pending(prompt, target, selected),
+      pending: this.pending(prompt, target, selected, this.collectAttachments(selected)),
     })
   }
 
@@ -171,8 +181,16 @@ export class AsyncService {
           pending = { ...pending, baselineSeq: await this.dsh.currentSeq(record.sessionId) }
           record = await this.save({ ...record, pending })
         }
+        let attachments = []
+        if (pending.attachments?.length && component.readAttachments) {
+          try { attachments = await component.readAttachments(pending.attachments) }
+          catch (error) {
+            this.logger.warn(`dsh-async: attachment load failed: ${errorText(error)}`)
+            attachments = [{ type: 'text', text: `Attachments could not be loaded: ${errorText(error)}` }]
+          }
+        }
         delivery = await this.dsh.run(record.sessionId, pending.requestId, pending.baselineSeq, pending.prompt,
-          () => this.acknowledge(component, record))
+          () => this.acknowledge(component, record), attachments)
       } catch (error) {
         this.logger.warn(`dsh-async: ${component.name} work failed: ${errorText(error)}`)
         delivery = FAILURE_REPLY
