@@ -15,7 +15,6 @@ export class AsyncService {
     this.instructions = instructions
     this.running = false
     this.stopped = false
-    this.inFlight = new Map()
   }
 
   start(intervalMinutes = () => 1) {
@@ -32,23 +31,6 @@ export class AsyncService {
   }
 
   save(record) { return this.items.put(record.key, record).then(() => record) }
-
-  merge(record, patch) {
-    const current = this.items.get(record.key) ?? record
-    return this.save({ ...current, ...patch })
-  }
-
-  async waitForIdle() {
-    while (this.inFlight.size) await Promise.allSettled([...this.inFlight.values()])
-  }
-
-  schedule(component, record) {
-    if (this.inFlight.has(record.key)) return
-    const job = this.work(component, record)
-      .catch(error => this.logger.warn(`dsh-async: ${component.name} work failed: ${errorText(error)}`))
-      .finally(() => this.inFlight.delete(record.key))
-    this.inFlight.set(record.key, job)
-  }
 
   ownerComments(component, item) {
     return item.comments
@@ -136,7 +118,7 @@ export class AsyncService {
   async markMissing(component, activeKeys) {
     for (const [key, record] of [...this.items.entries()]) {
       if (record?.ref && record.key.startsWith(component.name + ':') && record.active && !activeKeys.has(key)) {
-        await this.merge(record, { active: false, pending: null })
+        await this.save({ ...record, active: false, pending: null })
       }
     }
   }
@@ -160,9 +142,9 @@ export class AsyncService {
       if (!record) record = await this.save(this.newRecord(item, false))
       else {
         reactivated = !record.active
-        record = await this.merge(record, {
-          ref: item.ref, title: item.title, description: item.body, url: item.url,
-          active: true, ...(reactivated ? { pending: null } : {}),
+        record = await this.save({
+          ...record, ref: item.ref, title: item.title, description: item.body, url: item.url,
+          active: true, pending: reactivated ? null : record.pending,
         })
       }
       const fresh = this.freshComments(component, item, record)
@@ -174,7 +156,8 @@ export class AsyncService {
         }
       }
       if (record.pending) {
-        this.schedule(component, record)
+        try { await this.work(component, record) }
+        catch (error) { this.logger.warn(`dsh-async: ${component.name} work failed: ${errorText(error)}`) }
       }
     }
   }
@@ -193,10 +176,10 @@ export class AsyncService {
     let delivery = typeof pending.delivery === 'string' ? pending.delivery : pending.delivery?.text
     if (!delivery) {
       try {
-        if (!record.sessionId) record = await this.merge(record, { sessionId: await this.dsh.create(this.sessionTitle(record)) })
+        if (!record.sessionId) record = await this.save({ ...record, sessionId: await this.dsh.create(this.sessionTitle(record)) })
         if (pending.baselineSeq == null) {
           pending = { ...pending, baselineSeq: await this.dsh.currentSeq(record.sessionId) }
-          record = await this.merge(record, { pending })
+          record = await this.save({ ...record, pending })
         }
         let attachments = []
         if (pending.attachments?.length && component.readAttachments) {
@@ -214,15 +197,14 @@ export class AsyncService {
       }
       if (component.format) delivery = component.format(delivery)
       pending = { ...pending, delivery }
-      record = await this.merge(record, { pending })
+      record = await this.save({ ...record, pending })
     }
     const item = await component.get(record.ref)
-    if (!item) { await this.merge(record, { active: false, pending: null }); return }
+    if (!item) { await this.save({ ...record, active: false, pending: null }); return }
     const existing = item.comments.find(comment => comment.author === component.owner
       && comment.body.trim() === delivery.trim() && !record.knownIds.includes(comment.id))
     const id = existing?.id ?? await component.post(item, delivery, pending.target ?? 'conversation')
-    const current = this.items.get(record.key) ?? record
-    await this.merge(record, { knownIds: [...new Set([...current.knownIds, id])], pending: null })
+    await this.save({ ...record, knownIds: [...new Set([...record.knownIds, id])], pending: null })
   }
 
   async scan() {

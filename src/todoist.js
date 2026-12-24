@@ -105,7 +105,7 @@ export function createTodoist(options) {
       }
     },
     async post(item, text) {
-      const result = await td(['comment', 'add', `id:${item.ref.taskId}`, '--content', text, '--notify', 'me', '--json'])
+      const result = await td(['comment', 'add', `id:${item.ref.taskId}`, '--content', text, '--no-notify', '--json'])
       if (!result?.id) throw new Error('Todoist did not return a comment ID')
       return `comment:${result.id}`
     },

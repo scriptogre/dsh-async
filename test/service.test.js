@@ -38,7 +38,7 @@ class Dsh {
     onAccepted?.()
     this.calls.push({ sessionId, requestId, seq, prompt, attachments })
     const response = this.responses.shift() ?? { text: 'answer' }
-    await response.hook?.()
+    response.hook?.()
     if (response.throw) throw new Error('worker unavailable')
     return response.text
   }
@@ -53,11 +53,6 @@ function make(item) {
   if (item) component.add(item)
   return { component, items, meta, dsh, service }
 }
-async function scan(service) {
-  await service.scan()
-  await service.waitForIdle()
-}
-
 function task(id = 1) {
   return { key: `todoist:${id}`, ref: { taskId: String(id) }, title: 'Help mom', body: 'Book the van.', url: 'https://todoist.test/' + id, comments: [] }
 }
@@ -69,21 +64,21 @@ test('baseline records existing marked items without running them', async () => 
   const item = task()
   comment(item, 'comment:old', 'Old context')
   const { component, service, meta, dsh } = make(item)
-  await scan(service)
+  await service.scan()
   assert.equal(meta.get('baseline:todoist').done, true)
   assert.deepEqual(component.posts, 0)
   assert.deepEqual(dsh.calls, [])
-  await scan(service)
+  await service.scan()
   assert.equal(dsh.calls.length, 0)
 })
 
 test('a new item runs once and posts its answer to the original task', async () => {
   const { component, items, meta, dsh, service } = make()
   service.instructions = 'Custom worker rule.'
-  await scan(service)
+  await service.scan()
   const item = task(2)
   component.add(item)
-  await scan(service)
+  await service.scan()
   assert.deepEqual(dsh.titles, ["Todoist: 'Help mom'"])
   assert.match(dsh.calls[0].prompt, /Custom worker rule/)
   assert.match(dsh.calls[0].prompt, /Todoist task/)
@@ -92,7 +87,7 @@ test('a new item runs once and posts its answer to the original task', async () 
   assert.equal(items.get('todoist:2').pending, null)
   assert.deepEqual(items.get('todoist:2').knownIds, ['out-1'])
   assert.equal(component.posts, 1)
-  await scan(service)
+  await service.scan()
   assert.equal(dsh.calls.length, 1)
   assert.equal(component.posts, 1)
 })
@@ -100,11 +95,11 @@ test('a new item runs once and posts its answer to the original task', async () 
 test('a follow-up comment reuses the same session and request ID is new', async () => {
   const item = task(3)
   const { component, items, dsh, service } = make(item)
-  await scan(service)
+  await service.scan()
   comment(item, 'comment:one', 'First question.')
-  await scan(service)
+  await service.scan()
   comment(item, 'comment:two', 'Second question.')
-  await scan(service)
+  await service.scan()
   assert.equal(dsh.titles.length, 1)
   assert.equal(dsh.calls[0].sessionId, dsh.calls[1].sessionId)
   assert.notEqual(dsh.calls[0].requestId, dsh.calls[1].requestId)
@@ -119,9 +114,9 @@ test('the first new comment on a baseline task starts its session with task cont
   const item = task(4)
   comment(item, 'comment:old', 'Old context')
   const { dsh, component, service } = make(item)
-  await scan(service)
+  await service.scan()
   comment(item, 'comment:new', 'Please do this today.')
-  await scan(service)
+  await service.scan()
   assert.equal(dsh.titles.length, 1)
   assert.match(dsh.calls[0].prompt, /Book the van/)
   assert.match(dsh.calls[0].prompt, /Please do this today/)
@@ -131,25 +126,25 @@ test('the first new comment on a baseline task starts its session with task cont
 test('an unmarked item gets no late reply', async () => {
   const item = task(5)
   const { component, dsh, service } = make(item)
-  await scan(service)
+  await service.scan()
   comment(item, 'comment:one', 'Start work.')
   dsh.responses.push({ text: 'answer', hook: () => { item.active = false } })
-  await scan(service)
+  await service.scan()
   assert.equal(component.posts, 0)
 })
 
 test('a lost post response is recovered without another model call or duplicate', async () => {
   const item = task(6)
   const { component, items, dsh, service } = make(item)
-  await scan(service)
+  await service.scan()
   comment(item, 'comment:one', 'Do this.')
   component.format = formatTodoist
   dsh.responses.push({ text: 'See https://example.com/product/1' })
   component.failAfterPost = true
-  await scan(service)
+  await service.scan()
   assert.equal(component.posts, 1)
   assert.equal(items.get('todoist:6').pending.delivery, 'See [example.com](https://example.com/product/1)')
-  await scan(service)
+  await service.scan()
   assert.equal(component.posts, 1)
   assert.equal(dsh.calls.length, 1)
   assert.equal(items.get('todoist:6').pending, null)
@@ -158,65 +153,24 @@ test('a lost post response is recovered without another model call or duplicate'
 test('one failed worker turn posts one failure and clears the pending request', async () => {
   const item = task(7)
   const { component, items, dsh, service } = make(item)
-  await scan(service)
+  await service.scan()
   comment(item, 'comment:one', 'Try this.')
   dsh.responses.push({ throw: true })
-  await scan(service)
+  await service.scan()
   assert.equal(component.posts, 1)
   assert.equal(items.get('todoist:7').pending, null)
-})
-
-test('a slow worker does not block another item', async () => {
-  const { component, service, dsh } = make()
-  await scan(service)
-  const first = task(10)
-  const second = task(11)
-  component.add(first)
-  component.add(second)
-  comment(first, 'comment:a', 'Slow task.')
-  comment(second, 'comment:b', 'Fast task.')
-  let release
-  const blocked = new Promise(resolve => { release = resolve })
-  dsh.responses.push({ text: 'Slow answer', hook: () => blocked })
-  await service.scan()
-  for (let i = 0; i < 50 && component.posts < 1; i++) await new Promise(resolve => setImmediate(resolve))
-  assert.equal(component.posts, 1)
-  release()
-  await service.waitForIdle()
-  assert.equal(component.posts, 2)
-})
-
-test('a comment added during a worker run waits without duplicating work', async () => {
-  const item = task(12)
-  const { component, service, dsh } = make(item)
-  await scan(service)
-  comment(item, 'comment:one', 'First question.')
-  let release
-  const blocked = new Promise(resolve => { release = resolve })
-  dsh.responses.push({ text: 'First answer', hook: () => blocked })
-  await service.scan()
-  for (let i = 0; i < 50 && dsh.calls.length < 1; i++) await new Promise(resolve => setImmediate(resolve))
-  comment(item, 'comment:two', 'Second question.')
-  await service.scan()
-  assert.equal(dsh.calls.length, 1)
-  release()
-  await service.waitForIdle()
-  await scan(service)
-  assert.equal(dsh.calls.length, 2)
-  assert.match(dsh.calls[1].prompt, /Second question/)
-  assert.equal(component.posts, 2)
 })
 
 test('an attachment-only comment sends its image to the worker', async () => {
   const item = task(8)
   const { component, dsh, service } = make(item)
   component.readAttachments = async attachments => attachments.map(attachment => ({ type: 'image', mediaType: 'image/png', data: 'YWJj', name: attachment.name }))
-  await scan(service)
+  await service.scan()
   item.comments.push({
     id: 'comment:file', author: 'owner', body: '', at: '2026-12-23T10:09:00.000Z',
     attachments: [{ id: 'attachment:file', name: 'shot.png', type: 'image/png', bytes: 42, url: 'https://files.todoist.com/shot' }],
   })
-  await scan(service)
+  await service.scan()
   assert.equal(dsh.calls.length, 1)
   assert.match(dsh.calls[0].prompt, /\(attachment only\)/)
   assert.match(dsh.calls[0].prompt, /shot\.png/)
@@ -230,12 +184,12 @@ test('an inline PR comment is answered in its review thread', async () => {
   component.name = 'github'
   const seen = []
   component.acknowledge = async (ref, id) => { seen.push(id); throw new Error('Reaction denied') }
-  await scan(service)
+  await service.scan()
   component.add(item)
-  await scan(service)
+  await service.scan()
   comment(item, 'review:21', 'What if this throws?', 'owner', 'review:20')
-  await scan(service)
-  await scan(service)
+  await service.scan()
+  await service.scan()
   assert.deepEqual(seen, [undefined, 'review:21'])
   assert.equal(dsh.titles[0], 'GitHub: repo PR #7')
   assert.equal(dsh.calls[0].sessionId, dsh.calls[1].sessionId)
