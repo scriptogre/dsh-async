@@ -30,6 +30,7 @@ export const Config = z.object({
   workerPreset: z.string().default('ptc').description('Agent preset for new worker sessions.').volatile(),
   workerProvider: z.string().default('openai-codex').description('Model provider for worker sessions.').volatile(),
   workerModel: z.string().default('gpt-6.3-astra').description('Model ID for worker sessions.').volatile(),
+  workerEffort: z.string().default('').description('Thinking effort for worker sessions.').volatile(),
   workerInstructions: z.string().default(DEFAULT_WORKER_PROMPT).description('Reply instructions for every worker request.').volatile(),
 })
 
@@ -77,6 +78,7 @@ export async function apply(ctx, config = {}) {
       workspaceId, preset: String(arg(config, 'workerPreset', 'ptc')),
       provider: String(arg(config, 'workerProvider', 'openai-codex')),
       model: String(arg(config, 'workerModel', 'gpt-6.3-astra')),
+      reasoningEffort: arg(config, 'workerEffort', ''),
       timeoutMs: Number(arg(config, 'timeoutMinutes', 15)) * 60_000, logger,
     })
     service.instructions = String(arg(config, 'workerInstructions', DEFAULT_WORKER_PROMPT) ?? '')
